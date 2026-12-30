@@ -11,7 +11,7 @@ Researcher Campus is engineered on a **Classic MERN Stack Monorepo Architecture*
 ```mermaid
 graph TD
     subgraph Client ["Client Layer (React 18 + Vite + TypeScript)"]
-        UI["Minimalist UI Design System<br/>(#FAFAFA Canvas, Max 4px Radius)"]
+        UI["Minimalist UI Design System<br/>"]
         Router["React Router DOM (7 Stages)"]
         SideDrawer["Persistent Side-by-Side<br/>Paper Drafting Studio Drawer"]
         Axios["Axios API Client<br/>(Bearer Token Interceptor)"]
