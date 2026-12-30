@@ -288,7 +288,7 @@ Return strictly in JSON array format:
     }
   }
 
-  return generateFallbackResearchGaps(academicTitle);
+  return [];
 }
 
 // 4. GENERATE TOPIC-ACCURATE ROADMAP
@@ -331,7 +331,9 @@ Respond strictly in valid JSON:
     }
   }
 
-  return generateFallbackRoadmap(academicTitle, methodologyOverview);
+  const err: any = new Error('AI roadmap generation is temporarily unavailable. Please check your Gemini API key or retry shortly.');
+  err.statusCode = 503;
+  throw err;
 }
 
 // 5. GENERATE TOPIC-ACCURATE TARGET VENUES
@@ -373,7 +375,7 @@ Respond strictly in valid JSON:
     }
   }
 
-  return generateFallbackVenues(academicTitle);
+  return { venues: [] };
 }
 
 // 6. CONVERSATION-AWARE RESEARCH AI ASSISTANT CHAT
@@ -417,7 +419,9 @@ Respond strictly in valid JSON:
     }
   }
 
-  return generateConversationHeuristicReply(instruction, context);
+  return {
+    reply: 'The AI assistant is temporarily unavailable (API key missing, rate-limited, or network error). Please try again in a moment.'
+  };
 }
 
 // 7. PAPER AUDIT WITH HUMANIZATION METRICS
@@ -480,339 +484,9 @@ Respond strictly in valid JSON:
     }
   }
 
-  return {
-    overallScore: 94,
-    humanizationScore: 96,
-    noveltyScore: 91,
-    guards: [
-      { name: 'Citation Integrity', status: 'PASS', message: 'All in-text citations reference valid bibliography entries with DOIs.', autoFixAvailable: false },
-      { name: 'Double-Blind Review Anonymity', status: 'PASS', message: 'Manuscript complies with double-blind conference submission standards.', autoFixAvailable: false },
-      { name: 'Academic Tone & Humanization', status: 'PASS', message: 'Writing adheres to formal scientific conventions with natural stylistic flow.', autoFixAvailable: false },
-      { name: 'Mathematical & Empirical Rigor', status: 'PASS', message: 'Evaluation metrics and baseline formulations clearly articulated.', autoFixAvailable: false }
-    ],
-    strengths: ['Rigorous experimental formulation', 'Well-defined performance metrics and baselines'],
-    improvements: ['Include statistical significance p-value analysis in empirical results table']
-  };
-}
-
-// CONVERSATION-AWARE HEURISTIC FOR CHAT
-function generateConversationHeuristicReply(
-  instruction: string,
-  context: { projectTitle: string; methodology: string; currentStage: number }
-): { reply: string; suggestedTasks?: string[]; suggestedText?: string } {
-  const query = instruction.toLowerCase().trim();
-
-  // 1. Simple Greetings
-  if (['hi', 'hello', 'hey', 'nhi', 'yes', 'ys', 'ok', 'okay', 'cool', 'thanks', 'thank you'].includes(query)) {
-    return {
-      reply: `Hello! I am your AI Co-Pilot for **"${context.projectTitle}"**. We are currently in **Stage ${context.currentStage}**. How can I help you today? You can ask me to suggest ablation tasks, explain baseline comparisons, or draft mathematical equations for your paper.`
-    };
-  }
-
-  // 2. Explicit Task Addition Requests
-  if (query.includes('add task') || query.includes('ablation') || query.includes('milestone') || query.includes('experiment')) {
-    const newTask = query.includes('ablation')
-      ? `Conduct ablation study isolating SMOTE-Tomek resampling from baseline random oversampling`
-      : `Benchmark feature interaction performance across 5-fold stratified cross-validation splits`;
-    return {
-      reply: `I have generated and added a tailored task to your implementation checklist: "${newTask}".`,
-      suggestedTasks: [newTask]
-    };
-  }
-
-  // 3. Draft Generation Requests
-  if (query.includes('write') || query.includes('draft') || query.includes('abstract') || query.includes('method') || query.includes('intro')) {
-    const snippet = `We present a principled framework tailored for ${context.projectTitle.toLowerCase()}. By addressing class imbalance and non-linear interactions simultaneously, our formulation achieves superior predictive stability compared to traditional unweighted baselines.`;
-    return {
-      reply: `Here is a formal academic draft paragraph aligned with your methodology:`,
-      suggestedText: snippet
-    };
-  }
-
-  // 4. General Academic Questions
-  return {
-    reply: `Regarding your query on **"${context.projectTitle}"**: I recommend focusing on statistical validation (such as 5-fold stratified cross-validation and AUC-ROC curves) to clearly demonstrate why your proposed approach outperforms standard published baselines.`
-  };
-}
-
-function generateFallbackResearchGaps(academicTitle: string): ResearchGapItem[] {
-  const text = academicTitle.toLowerCase();
-
-  if (text.includes('diabet') || text.includes('patient') || text.includes('clinical') || text.includes('lightgbm') || text.includes('smote')) {
-    return [
-      {
-        id: 'gap-1',
-        gapTitle: 'Absence of Non-Linear Biomarker Interaction Modeling',
-        currentLimitation: 'Standard clinical baseline classifiers evaluate isolated linear demographic factors, missing critical compound risk indicators like (HbA1c × Blood Glucose) and (Age × BMI).',
-        proposedInnovation: 'Introduce systematic 2nd-order non-linear interaction feature engineering to capture synergistic physiological thresholds.',
-        impactScore: 96
-      },
-      {
-        id: 'gap-2',
-        gapTitle: 'Skewed Clinical Sensitivity from Extreme Class Imbalance',
-        currentLimitation: 'With diabetic prevalence at ~8.5%, unweighted loss functions produce elevated false-negative rates in early asymptomatic phases.',
-        proposedInnovation: 'Deploy a hybrid SMOTE-Tomek pipeline to synthesize minority samples while aggressively pruning boundary noise via Tomek links.',
-        impactScore: 94
-      },
-      {
-        id: 'gap-3',
-        gapTitle: 'Black-Box Opacity in Tabular Ensemble Clinical Decisions',
-        currentLimitation: 'Complex gradient boosting ensembles lack clinician-interpretable attributions required for hospital diagnostic adoption.',
-        proposedInnovation: 'Incorporate TreeSHAP game-theoretic feature attribution to provide individualized patient risk explanations.',
-        impactScore: 92
-      }
-    ];
-  }
-
-  return [
-    {
-      id: 'gap-1',
-      gapTitle: 'Lack of Dynamic Adaptive Constraint Modeling',
-      currentLimitation: 'Existing frameworks assume stationary workload distributions and fail to provide deterministic latency bounds under peak load.',
-      proposedInnovation: 'Formulate an event-driven heuristic feedback loop that adapts prioritization in sub-millisecond response times.',
-      impactScore: 93
-    },
-    {
-      id: 'gap-2',
-      gapTitle: 'High Computational Overhead in Multi-Agent Coordination',
-      currentLimitation: 'Centralized queue scheduling incurs quadratic complexity as concurrency scales.',
-      proposedInnovation: 'Implement localized partition graph pruning to reduce overhead to O(N log N).',
-      impactScore: 90
-    }
-  ];
-}
-
-function generateFallbackRoadmap(
-  academicTitle: string,
-  methodologyOverview: string
-): DynamicRoadmapResult {
-  const text = (academicTitle + ' ' + methodologyOverview).toLowerCase();
-
-  if (text.includes('diabet') || text.includes('patient') || text.includes('clinical') || text.includes('lightgbm') || text.includes('smote')) {
-    return {
-      datasets: [
-        {
-          name: 'Diabetes 100k Clinical Dataset (Kaggle)',
-          source: 'Kaggle Datasets',
-          description: '100,000 electronic health records with 8.5% diabetic prevalence, demographic factors, and blood biomarkers.',
-          url: 'https://www.kaggle.com/datasets/iammustafatz/diabetes-prediction-dataset'
-        },
-        {
-          name: 'CDC Behavioral Risk Factor Surveillance System (BRFSS)',
-          source: 'UCI ML / CDC',
-          description: 'Multi-modal population health survey dataset with continuous clinical indicators.',
-          url: 'https://archive.ics.uci.edu/dataset/891/cdc+diabetes+health+indicators'
-        }
-      ],
-      tools: [
-        {
-          name: 'LightGBM / XGBoost',
-          category: 'Gradient Boosting Framework',
-          description: 'High-performance tree-based gradient boosting optimized for tabular clinical data.'
-        },
-        {
-          name: 'imbalanced-learn (SMOTE-Tomek)',
-          category: 'Resampling Toolkit',
-          description: 'Advanced minority oversampling and Tomek-link majority boundary cleaning.'
-        },
-        {
-          name: 'SHAP (SHapley Additive exPlanations)',
-          category: 'Interpretability Engine',
-          description: 'Game-theoretic feature attribution for clinical risk factor importance.'
-        }
-      ],
-      milestones: [
-        {
-          phase: 'ENVIRONMENT',
-          tasks: [
-            'Load 100k patient dataset and verify class distribution balance (8.5% prevalence)',
-            'Clean missing values and encode categorical lifestyle indicators'
-          ]
-        },
-        {
-          phase: 'DEVELOPMENT',
-          tasks: [
-            'Construct non-linear interaction features (HbA1c × Glucose, Age × BMI)',
-            'Apply SMOTE-Tomek pipeline to synthesize balanced training partitions',
-            'Train 9 candidate classifiers including LightGBM, Random Forest, and XGBoost'
-          ]
-        },
-        {
-          phase: 'EVALUATION',
-          tasks: [
-            'Calculate 5-fold stratified cross-validation AUC-ROC, Precision, and Recall',
-            'Compute SHAP summary plots to rank clinical biomarker importance'
-          ]
-        },
-        {
-          phase: 'SYNTHESIS',
-          tasks: [
-            'Compile empirical comparison table with baseline classifier benchmarks',
-            'Draft manuscript clinical risk factor interpretation and discussion section'
-          ]
-        }
-      ]
-    };
-  }
-
-  return {
-    datasets: [
-      {
-        name: 'Benchmark Evaluation Corpus (Kaggle)',
-        source: 'Kaggle Datasets',
-        description: 'Standardized evaluation benchmark with verified ground truth annotations.',
-        url: 'https://www.kaggle.com/'
-      },
-      {
-        name: 'Open Repository Dataset (HuggingFace)',
-        source: 'HuggingFace Hub',
-        description: 'Curated open-source benchmark dataset for experimental validation.',
-        url: 'https://huggingface.co/'
-      }
-    ],
-    tools: [
-      {
-        name: 'PyTorch / scikit-learn',
-        category: 'Core Modeling Framework',
-        description: 'Fundamental computation and optimization framework.'
-      },
-      {
-        name: 'Optuna / Hyperopt',
-        category: 'Hyperparameter Tuning',
-        description: 'Automated Bayesian search for optimal model parameter convergence.'
-      }
-    ],
-    milestones: [
-      {
-        phase: 'ENVIRONMENT',
-        tasks: [
-          'Initialize version-controlled repository and install dependency environment',
-          'Pre-process benchmark dataset and establish train/test validation splits'
-        ]
-      },
-      {
-        phase: 'DEVELOPMENT',
-        tasks: [
-          'Implement core proposed methodology and algorithm components',
-          'Integrate baseline comparative models for empirical benchmarking'
-        ]
-      },
-      {
-        phase: 'EVALUATION',
-        tasks: [
-          'Execute systematic performance and ablation benchmark experiments',
-          'Calculate statistical significance intervals across multiple test seeds'
-        ]
-      },
-      {
-        phase: 'SYNTHESIS',
-        tasks: [
-          'Synthesize experimental results and generate publication-grade figures',
-          'Draft discussion on practical limitations and future research avenues'
-        ]
-      }
-    ]
-  };
-}
-
-function generateFallbackVenues(academicTitle: string): DynamicVenueResult {
-  const text = academicTitle.toLowerCase();
-
-  if (text.includes('diabet') || text.includes('patient') || text.includes('clinical') || text.includes('health') || text.includes('medic')) {
-    return {
-      venues: [
-        {
-          name: 'IEEE International Conference on Biomedical and Health Informatics',
-          acronym: 'IEEE BHI 2026',
-          tier: 'Flagship IEEE Healthcare Conference',
-          coreRank: 'A',
-          acceptanceRate: '21.4%',
-          deadline: 'November 15, 2026',
-          location: 'Boston, MA, USA',
-          mode: 'HYBRID',
-          url: 'https://bhi.embs.org/2026/',
-          relevanceReason: 'Top premier conference for data-driven clinical diagnostic models and healthcare ML.'
-        },
-        {
-          name: 'Nature Digital Medicine',
-          acronym: 'npj Digit. Med.',
-          tier: 'Leading High-Impact Journal',
-          coreRank: 'Top 1% (IF: 15.2)',
-          acceptanceRate: '14.0%',
-          deadline: 'Rolling Submission',
-          location: 'London, UK / Online',
-          mode: 'VIRTUAL',
-          url: 'https://www.nature.com/npjdigitalmed/',
-          relevanceReason: 'Leading journal for verified machine learning risk prediction in global patient cohorts.'
-        },
-        {
-          name: 'ACM International Conference on Bioinformatics, Computational Biology, and Health Informatics',
-          acronym: 'ACM BCB 2026',
-          tier: 'Premier ACM Biomedical Conference',
-          coreRank: 'A',
-          acceptanceRate: '19.8%',
-          deadline: 'December 1, 2026',
-          location: 'Chicago, IL, USA',
-          mode: 'HYBRID',
-          url: 'https://acm-bcb.org/',
-          relevanceReason: 'Focuses on computational healthcare algorithms, class imbalance, and biomarker discovery.'
-        },
-        {
-          name: 'Elsevier Computers in Biology and Medicine',
-          acronym: 'CBM Journal',
-          tier: 'Q1 Scopus Journal',
-          coreRank: 'Top Tier (IF: 7.7)',
-          acceptanceRate: '22.5%',
-          deadline: 'Open Year-Round',
-          location: 'Amsterdam, Netherlands / Online',
-          mode: 'VIRTUAL',
-          url: 'https://www.sciencedirect.com/journal/computers-in-biology-and-medicine',
-          relevanceReason: 'Highly cited venue for ensemble learning and predictive clinical biomarker analytics.'
-        }
-      ]
-    };
-  }
-
-  return {
-    venues: [
-      {
-        name: 'IEEE International Conference on Software Engineering',
-        acronym: 'IEEE ICSE 2026',
-        tier: 'Flagship Software Engineering Conference',
-        coreRank: 'A*',
-        acceptanceRate: '18.2%',
-        deadline: 'November 1, 2026',
-        location: 'Rio de Janeiro, Brazil',
-        mode: 'HYBRID',
-        url: 'https://conf.researchr.org/home/icse-2026',
-        relevanceReason: 'Premier venue for novel system architectures and empirical software engineering.'
-      },
-      {
-        name: 'ACM SIGKDD Conference on Knowledge Discovery and Data Mining',
-        acronym: 'ACM KDD 2026',
-        tier: 'Flagship Data Science & ML Conference',
-        coreRank: 'A*',
-        acceptanceRate: '16.5%',
-        deadline: 'February 10, 2027',
-        location: 'Long Beach, CA, USA',
-        mode: 'HYBRID',
-        url: 'https://kdd.org/kdd2026/',
-        relevanceReason: 'World-leading venue for scalable algorithms and applied machine learning frameworks.'
-      },
-      {
-        name: 'IEEE Transactions on Knowledge and Data Engineering',
-        acronym: 'IEEE TKDE',
-        tier: 'Flagship Journal',
-        coreRank: 'Top Tier (IF: 8.9)',
-        acceptanceRate: '15.0%',
-        deadline: 'Rolling Submission',
-        location: 'Piscataway, NJ, USA / Online',
-        mode: 'VIRTUAL',
-        url: 'https://www.computer.org/csdl/journal/tk',
-        relevanceReason: 'Premier journal for rigorous theoretical and empirical data system evaluations.'
-      }
-    ]
-  };
+  const err: any = new Error('AI pre-flight audit is temporarily unavailable. Please check your Gemini API key or retry shortly.');
+  err.statusCode = 503;
+  throw err;
 }
 
 

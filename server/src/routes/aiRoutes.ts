@@ -61,9 +61,10 @@ router.post('/audit', requireAuth, async (req: AuthenticatedRequest, res: Respon
     );
 
     return res.json({ audit: auditResult });
-  } catch (error) {
+  } catch (error: any) {
     console.error('AI audit route error:', error);
-    return res.status(500).json({ error: 'Internal Server Error' });
+    const statusCode = error?.statusCode === 503 ? 503 : 500;
+    return res.status(statusCode).json({ error: error?.message || 'Internal Server Error' });
   }
 });
 
