@@ -88,7 +88,7 @@ flowchart TD
     BuildQ --> H4["Semantic Scholar API (up to 10, 7s timeout)"]
     BuildQ --> H5["Europe PMC API (up to 10, 7s timeout)"]
 
-    H1 & H2 & H3 & H4 & H5 --> RR["Round-Robin Merge + Deduplicate Titles\n(Single flat list, up to 50 unique real papers)"]
+    H1 & H2 & H3 & H4 & H5 --> RR["Round-Robin Merge + Deduplicate Titles\n(Keep 1 copy, merge all source names & best abstract, max 50)"]
     RR --> Split{"Split Single Flat List"}
 
     Split -- "Papers 1–10 (Initial Scan)" --> Embed10["Pairwise Embedding (10 separate calls):\nreferenceText vs each paper's title + abstract\n(gemini-embedding-2 → 001 → TF-IDF)"]

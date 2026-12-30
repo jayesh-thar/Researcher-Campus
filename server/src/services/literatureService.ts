@@ -26,6 +26,7 @@ export interface HarvestedRawPaper {
   doiUrl: string;
   abstract: string;
   sourceEngine: 'Crossref' | 'arXiv' | 'OpenAlex' | 'Semantic Scholar' | 'Europe PMC';
+  sourceEngines?: Array<'Crossref' | 'arXiv' | 'OpenAlex' | 'Semantic Scholar' | 'Europe PMC'>;
 }
 
 // 5 Live Literature Harvester API Base Endpoints
@@ -417,9 +418,13 @@ export async function scoreLiteratureBatch(
   return scored;
 }
 
-// Round-robin merge across engines so every harvester is fairly represented
+function isMissingAbstract(text: string): boolean {
+  return !text || text.toLowerCase().startsWith('abstract not provided');
+}
+
+// Round-robin merge across engines, deduplicating by title while merging source names and richer metadata
 function interleaveAndDeduplicate(buckets: HarvestedRawPaper[][]): HarvestedRawPaper[] {
-  const seenTitles = new Set<string>();
+  const byTitle = new Map<string, HarvestedRawPaper>();
   const merged: HarvestedRawPaper[] = [];
   const maxLen = Math.max(0, ...buckets.map((b) => b.length));
 
@@ -428,13 +433,38 @@ function interleaveAndDeduplicate(buckets: HarvestedRawPaper[][]): HarvestedRawP
       if (i >= bucket.length) continue;
       const paper = bucket[i];
       const normalized = paper.title.toLowerCase().replace(/[^a-z0-9]/g, '');
-      if (!seenTitles.has(normalized) && normalized.length > 5) {
-        seenTitles.add(normalized);
-        merged.push(paper);
-        if (merged.length >= MAX_TOTAL_PAPERS) {
-          return merged;
+      if (normalized.length <= 5) continue;
+
+      const existing = byTitle.get(normalized);
+      if (existing) {
+        // Track every harvester that returned this paper
+        const sources = existing.sourceEngines || [existing.sourceEngine];
+        if (!sources.includes(paper.sourceEngine)) {
+          sources.push(paper.sourceEngine);
         }
+        existing.sourceEngines = sources;
+
+        // Upgrade abstract, DOI, or authors if the duplicate has richer real data
+        if (isMissingAbstract(existing.abstract) && !isMissingAbstract(paper.abstract)) {
+          existing.abstract = paper.abstract;
+        }
+        if (!existing.doiUrl && paper.doiUrl) {
+          existing.doiUrl = paper.doiUrl;
+        }
+        if (existing.authors[0] === 'Authors unlisted' && paper.authors[0] !== 'Authors unlisted') {
+          existing.authors = paper.authors;
+        }
+        continue;
       }
+
+      if (merged.length >= MAX_TOTAL_PAPERS) continue;
+
+      const entry: HarvestedRawPaper = {
+        ...paper,
+        sourceEngines: [paper.sourceEngine]
+      };
+      byTitle.set(normalized, entry);
+      merged.push(entry);
     }
   }
   return merged;
@@ -483,13 +513,17 @@ export async function executeMultiEngineLiteratureScan(
     const bibtexKey = `${authorKey}${paper.year}_${idx + 1}`;
     const category: 'BASELINE' | 'COMPETITOR' | 'REFERENCE' =
       idx === 0 ? 'BASELINE' : idx === 1 ? 'COMPETITOR' : 'REFERENCE';
+    const sourceLabel = (paper.sourceEngines && paper.sourceEngines.length > 0
+      ? paper.sourceEngines
+      : [paper.sourceEngine]
+    ).join(', ');
 
     return {
       id: `lit-${idx + 1}`,
       title: paper.title,
       authors: paper.authors,
       year: paper.year,
-      venue: `${paper.venue} (${paper.sourceEngine})`,
+      venue: `${paper.venue} (${sourceLabel})`,
       doiUrl: paper.doiUrl,
       similarity: null,
       keyTakeaway: paper.abstract,
