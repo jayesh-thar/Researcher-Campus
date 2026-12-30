@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Sparkles, CheckCircle2, ArrowRight, Activity, Plus, X, Loader2 } from 'lucide-react';
+import { Sparkles, ArrowRight, Check } from 'lucide-react';
 import { Navbar } from '../components/layout/Navbar';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
@@ -16,19 +16,12 @@ export function IdeaLab() {
   const [loadingMessage, setLoadingMessage] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
 
-  // Gemini AI Reformulation State
+  // Simplified AI Refinement State (Title + Brief Description only)
   const [reformulated, setReformulated] = useState<{
     academicTitle: string;
-    problemStatement: string;
-    methodologyOverview: string;
-    targetMetrics: string[];
-    healthScore: number;
-    clarityNotes: string;
+    briefDescription: string;
     inferredDomain?: string;
   } | null>(null);
-
-  const [customMetrics, setCustomMetrics] = useState<string[]>([]);
-  const [newMetricInput, setNewMetricInput] = useState<string>('');
 
   const handleReformulate = async () => {
     const combinedInput = [projectTitle.trim(), rawInput.trim()].filter(Boolean).join('\n\n');
@@ -38,28 +31,34 @@ export function IdeaLab() {
     }
     setError(null);
     setLoading(true);
-    setLoadingMessage('Gemini AI is analyzing your research idea, extracting formal methodology, and formulating statistical benchmark metrics...');
+    setLoadingMessage('Gemini AI is refining your title and generating a concise academic description...');
 
     try {
       const response = await api.post('/ai/reformulate', {
         rawInput: combinedInput
       });
       const data = response.data.reformulation;
-      setReformulated(data);
-      setCustomMetrics(data.targetMetrics || []);
-      if (!projectTitle.trim() && data.academicTitle) {
-        setProjectTitle(data.academicTitle);
-      }
+      setReformulated({
+        academicTitle: data.academicTitle || projectTitle.trim(),
+        briefDescription: data.briefDescription || rawInput.trim(),
+        inferredDomain: data.inferredDomain
+      });
     } catch (err: any) {
       console.error('Reformulation error:', err);
       setError(
         err.response?.data?.error ||
-          'AI reformulation is unavailable right now. You can proceed directly to Stage 2 with your input.'
+          'AI refinement is unavailable right now. You can proceed directly to Stage 2 with your input.'
       );
     } finally {
       setLoading(false);
       setLoadingMessage('');
     }
+  };
+
+  const handleApplyRefinement = () => {
+    if (!reformulated) return;
+    setProjectTitle(reformulated.academicTitle);
+    setRawInput(reformulated.briefDescription);
   };
 
   const handleCreateProject = async (useAiResult: boolean) => {
@@ -79,12 +78,17 @@ export function IdeaLab() {
           ? reformulated.academicTitle.trim()
           : cleanTitle || cleanDesc;
 
+      const descriptionToSave =
+        useAiResult && reformulated?.briefDescription
+          ? reformulated.briefDescription.trim()
+          : cleanDesc;
+
       const response = await api.post('/project/create', {
         title: titleToSave,
-        rawInput: cleanDesc || cleanTitle,
-        academicTitle: useAiResult && reformulated ? reformulated.academicTitle : titleToSave,
-        problemStatement: useAiResult && reformulated ? reformulated.problemStatement : '',
-        methodologyOverview: useAiResult && reformulated ? reformulated.methodologyOverview : cleanDesc,
+        rawInput: descriptionToSave || titleToSave,
+        academicTitle: titleToSave,
+        problemStatement: descriptionToSave,
+        methodologyOverview: descriptionToSave,
         domain: useAiResult && reformulated?.inferredDomain ? reformulated.inferredDomain : ''
       });
       const projectId = response.data.project._id;
@@ -96,17 +100,6 @@ export function IdeaLab() {
       setLoading(false);
       setLoadingMessage('');
     }
-  };
-
-  const handleAddMetric = () => {
-    if (newMetricInput.trim() && !customMetrics.includes(newMetricInput.trim())) {
-      setCustomMetrics([...customMetrics, newMetricInput.trim()]);
-      setNewMetricInput('');
-    }
-  };
-
-  const handleRemoveMetric = (metricToRemove: string) => {
-    setCustomMetrics(customMetrics.filter((m) => m !== metricToRemove));
   };
 
   return (
@@ -197,110 +190,59 @@ export function IdeaLab() {
           </div>
         </Card>
 
-        {/* AI REFORMULATION DISPLAY */}
+        {/* SIMPLIFIED AI REFINEMENT DISPLAY (Title + Brief Description) */}
         {reformulated && (
-          <Card className="border-navy-800/30 bg-white space-y-5 shadow-xs">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+          <Card className="border-navy-800/30 bg-white space-y-4 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
               <div className="flex items-center space-x-2">
                 <Sparkles className="w-4 h-4 text-navy-800" />
                 <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider">
-                  Academic Proposal Formulation
+                  Refined Title & Description
                 </h3>
               </div>
-              <div className="flex items-center space-x-2">
-                {reformulated.inferredDomain && (
-                  <Badge variant="info">{reformulated.inferredDomain}</Badge>
-                )}
-                <div className="flex items-center space-x-1 font-mono text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-                  <Activity className="w-3.5 h-3.5" />
-                  <span>Health Score: {reformulated.healthScore}/100</span>
-                </div>
-              </div>
+              {reformulated.inferredDomain && (
+                <Badge variant="info">{reformulated.inferredDomain}</Badge>
+              )}
             </div>
 
             <div className="space-y-3 text-xs">
               <div>
                 <span className="font-bold text-slate-700 uppercase tracking-wider block mb-1">
-                  Academic Title:
+                  Refined Title:
                 </span>
                 <input
                   type="text"
                   disabled={loading}
                   value={reformulated.academicTitle}
                   onChange={(e) => setReformulated({ ...reformulated, academicTitle: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-300 rounded p-2 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-navy-600 disabled:opacity-50"
+                  className="w-full bg-slate-50 border border-slate-300 rounded p-2.5 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-navy-600 disabled:opacity-50"
                 />
               </div>
 
               <div>
                 <span className="font-bold text-slate-700 uppercase tracking-wider block mb-1">
-                  Scientific Problem Statement:
+                  Refined Brief Description:
                 </span>
                 <textarea
-                  rows={3}
+                  rows={4}
                   disabled={loading}
-                  value={reformulated.problemStatement}
-                  onChange={(e) => setReformulated({ ...reformulated, problemStatement: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded p-2 text-xs text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-navy-600 disabled:opacity-50"
+                  value={reformulated.briefDescription}
+                  onChange={(e) => setReformulated({ ...reformulated, briefDescription: e.target.value })}
+                  className="w-full bg-slate-50 border border-slate-200 rounded p-2.5 text-sm text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-navy-600 disabled:opacity-50"
                 />
-              </div>
-
-              <div>
-                <span className="font-bold text-slate-700 uppercase tracking-wider block mb-1">
-                  Proposed Methodology Overview:
-                </span>
-                <textarea
-                  rows={3}
-                  disabled={loading}
-                  value={reformulated.methodologyOverview}
-                  onChange={(e) => setReformulated({ ...reformulated, methodologyOverview: e.target.value })}
-                  className="w-full bg-slate-50 border border-slate-200 rounded p-2 text-xs text-slate-800 leading-relaxed focus:outline-none focus:ring-2 focus:ring-navy-600 disabled:opacity-50"
-                />
-              </div>
-
-              {/* Dynamic Target Evaluation Metrics with Tag Editor */}
-              <div>
-                <span className="font-bold text-slate-700 uppercase tracking-wider block mb-1.5">
-                  Target Evaluation Metrics:
-                </span>
-                <div className="flex flex-wrap items-center gap-2 mb-2">
-                  {customMetrics.map((metric, idx) => (
-                    <span
-                      key={idx}
-                      className="inline-flex items-center space-x-1.5 bg-navy-50 text-navy-900 border border-navy-200 px-2.5 py-1 rounded text-xs font-mono font-medium"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5 text-navy-700 shrink-0" />
-                      <span>{metric}</span>
-                      <button
-                        type="button"
-                        disabled={loading}
-                        onClick={() => handleRemoveMetric(metric)}
-                        className="text-navy-400 hover:text-red-600 ml-1 disabled:opacity-50"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
-                </div>
-
-                <div className="flex items-center space-x-2 max-w-sm">
-                  <input
-                    type="text"
-                    disabled={loading}
-                    placeholder="Add custom evaluation metric..."
-                    value={newMetricInput}
-                    onChange={(e) => setNewMetricInput(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddMetric())}
-                    className="flex-1 bg-white border border-slate-300 rounded px-2.5 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-navy-600 disabled:opacity-50"
-                  />
-                  <Button size="sm" variant="secondary" disabled={loading} onClick={handleAddMetric} leftIcon={<Plus className="w-3 h-3" />}>
-                    Add
-                  </Button>
-                </div>
               </div>
             </div>
 
-            <div className="flex justify-end pt-3 border-t border-slate-200">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200">
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={handleApplyRefinement}
+                disabled={loading}
+                leftIcon={<Check className="w-4 h-4" />}
+              >
+                Use in Form Above
+              </Button>
               <Button
                 size="md"
                 onClick={() => handleCreateProject(true)}
@@ -308,7 +250,7 @@ export function IdeaLab() {
                 isLoading={loading && loadingMessage.includes('Initializing')}
                 rightIcon={<ArrowRight className="w-4 h-4" />}
               >
-                Proceed to Stage 2: Literature Gate Scan
+                Proceed to Stage 2 with Refined
               </Button>
             </div>
           </Card>

@@ -2,12 +2,8 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 
 export interface ReformulateResult {
   academicTitle: string;
-  problemStatement: string;
-  methodologyOverview: string;
-  targetMetrics: string[];
-  healthScore: number;
-  clarityNotes: string;
-  inferredDomain: string;
+  briefDescription: string;
+  inferredDomain?: string;
 }
 
 export interface DynamicLiteraturePaper {
@@ -148,46 +144,47 @@ function parseJsonSafely<T>(text: string): T | null {
   }
 }
 
-// 1. REFORMULATE PROPOSAL
+// 1. REFORMULATE TITLE & BRIEF DESCRIPTION
 export async function reformulateIdea(
   rawInput: string,
-  userProfile?: { persona?: string; primaryDomain?: string; targetVenue?: string }
+  _userProfile?: { persona?: string; primaryDomain?: string; targetVenue?: string }
 ): Promise<ReformulateResult> {
   const prompt = `
-You are an academic research advisor for IEEE, ACM, Springer, and Nature venues.
-Analyze the researcher's input and transform it into a clear, accurate, publication-ready proposal.
+You are an academic writing assistant.
+Given the user's research input (which may be a title only, a description only, or both combined), rewrite it into:
+1. A clear, concise, publication-ready academic title.
+2. A brief, well-structured description (3-5 sentences) summarizing the research goal, problem, and proposed approach.
 
 Rules:
-- Stay strictly faithful to the user's stated topic, methods, and scope.
-- Do NOT fabricate dataset sizes, accuracy percentages, or experimental results that the user did not provide.
-- Infer the exact scientific domain and select domain-appropriate evaluation metrics (names only, no invented scores).
-- Keep healthScore realistic (0-100) based on the specificity and clarity of the user's input.
+- Stay strictly faithful to the user's input — do NOT add methods, datasets, accuracy numbers, or baselines the user did not mention.
+- Use formal, plain academic English (no buzzword fluff).
+- Infer the short scientific domain label (e.g., "Health Informatics & Machine Learning").
 
-Researcher Input:
+User Input:
 "${rawInput}"
 
 Respond strictly in valid JSON matching this schema:
 {
-  "academicTitle": "Concise, publication-ready title reflecting the user's exact method and application",
-  "problemStatement": "2-3 sentence scientific problem statement detailing the real challenge being addressed",
-  "methodologyOverview": "3-4 sentence methodology outlining the proposed approach, pipeline, and baselines",
-  "targetMetrics": ["Metric Name 1", "Metric Name 2", "Metric Name 3"],
-  "healthScore": 0,
-  "clarityNotes": "Concrete feedback on proposal strengths and what is still underspecified",
-  "inferredDomain": "Exact scientific domain"
+  "academicTitle": "Clear, publication-ready title",
+  "briefDescription": "Concise 3-5 sentence academic description/abstract",
+  "inferredDomain": "Short scientific domain"
 }
 `;
 
   const aiText = await generateWithModelFallback(prompt);
   if (aiText) {
     const parsed = parseJsonSafely<ReformulateResult>(aiText);
-    if (parsed && parsed.academicTitle) {
-      return parsed;
+    if (parsed && parsed.academicTitle && parsed.briefDescription) {
+      return {
+        academicTitle: parsed.academicTitle.trim(),
+        briefDescription: parsed.briefDescription.trim(),
+        inferredDomain: parsed.inferredDomain?.trim()
+      };
     }
   }
 
   const err: any = new Error(
-    'AI reformulation is temporarily unavailable (Gemini API key missing, rate-limited, or returned an invalid response). You can still proceed directly to Stage 2 with your original title and description.'
+    'AI refinement is temporarily unavailable (Gemini API key missing, rate-limited, or returned an invalid response). You can still proceed directly to Stage 2 with your original title and description.'
   );
   err.statusCode = 503;
   throw err;
