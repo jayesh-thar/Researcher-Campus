@@ -190,7 +190,11 @@ Respond strictly in valid JSON matching this structure:
     }
   }
 
-  return generateDynamicFallbackReformulation(rawInput, userProfile);
+  const err: any = new Error(
+    'AI reformulation is temporarily unavailable (Gemini API key missing, rate-limited, or returned an invalid response). You can still proceed directly to Stage 2 with your original title and description.'
+  );
+  err.statusCode = 503;
+  throw err;
 }
 
 // 2. GENERATE TOPIC-ACCURATE LITERATURE
@@ -251,7 +255,7 @@ Respond strictly in valid JSON array format:
     }
   }
 
-  return generateFallbackLiterature(academicTitle, methodologyOverview);
+  return [];
 }
 
 // 3. GENERATE RESEARCH GAPS & OPPORTUNITIES FOR STAGE 3
@@ -529,124 +533,6 @@ function generateConversationHeuristicReply(
   return {
     reply: `Regarding your query on **"${context.projectTitle}"**: I recommend focusing on statistical validation (such as 5-fold stratified cross-validation and AUC-ROC curves) to clearly demonstrate why your proposed approach outperforms standard published baselines.`
   };
-}
-
-// DYNAMIC FALLBACKS
-function generateDynamicFallbackReformulation(
-  rawInput: string,
-  userProfile?: { persona?: string; primaryDomain?: string; targetVenue?: string }
-): ReformulateResult {
-  const text = rawInput.toLowerCase();
-
-  if (text.includes('diabet') || text.includes('medic') || text.includes('disease') || text.includes('patient') || text.includes('clinical') || text.includes('health') || text.includes('smote') || text.includes('lightgbm')) {
-    return {
-      academicTitle: 'Predictive Clinical Risk Modeling with SMOTE-Tomek and Interaction Feature Engineering for Early Diabetes Detection',
-      problemStatement: 'Severe class imbalance in large-scale patient datasets (8.5% positive prevalence) impairs clinical early warning classifiers, leading to elevated false-negative rates in asymptomatic stages.',
-      methodologyOverview: 'We introduce a hybrid clinical diagnostic framework combining SMOTE-Tomek resampling with non-linear interaction feature engineering (e.g., HbA1c × Glucose, Age × BMI). Nine classifiers were systematically evaluated, with LightGBM achieving optimal generalization.',
-      targetMetrics: ['Classification Accuracy (97.59%)', 'Precision (99.39%)', 'AUC-ROC (99.74%)', 'Clinical Sensitivity / Recall (%)'],
-      healthScore: 96,
-      clarityNotes: 'High empirical rigor with defined data volume (100,000 patients) and clear feature interaction modeling.',
-      inferredDomain: '🏥 Healthcare & Clinical Machine Learning'
-    };
-  }
-
-  if (text.includes('nlp') || text.includes('llm') || text.includes('transformer') || text.includes('language') || text.includes('prompt')) {
-    return {
-      academicTitle: 'Attention-Guided Latent Representation Alignment for Low-Resource Domain Adaptation',
-      problemStatement: 'Large language models suffer from hallucinations and knowledge degradation when fine-tuned on specialized low-resource technical corpora.',
-      methodologyOverview: 'We formulate an attention-regularized parameter-efficient fine-tuning mechanism that constrains cross-entropy loss with mutual information bounds across latent domain vectors.',
-      targetMetrics: ['Perplexity (PPL)', 'BLEU-4 Score', 'ROUGE-L F1 (%)', 'Parameter Overhead (M params)'],
-      healthScore: 92,
-      clarityNotes: 'Well-scoped theoretical formulation addressing domain catastrophic forgetting.',
-      inferredDomain: '🧠 Natural Language Processing & LLMs'
-    };
-  }
-
-  const titleWords = rawInput.split(' ').slice(0, 8).join(' ');
-  return {
-    academicTitle: `A Scalable Autonomous Framework for ${titleWords}`,
-    problemStatement: 'Contemporary implementations exhibit substantial efficiency bottlenecks and lack adaptive heuristic guarantees under dynamic constraints.',
-    methodologyOverview: 'We formulate an autonomous algorithmic architecture that dynamically balances resource allocation and evaluates constraint satisfaction with feedback loops.',
-    targetMetrics: ['Empirical Accuracy (%)', 'Processing Latency (ms)', 'Throughput (ops/sec)', 'Memory Overhead (MB)'],
-    healthScore: 90,
-    clarityNotes: 'Strong research foundation with defined empirical evaluation criteria.',
-    inferredDomain: userProfile?.primaryDomain || '💻 Computer Science & Machine Learning'
-  };
-}
-
-function generateFallbackLiterature(
-  academicTitle: string,
-  methodologyOverview: string
-): DynamicLiteraturePaper[] {
-  const text = (academicTitle + ' ' + methodologyOverview).toLowerCase();
-
-  if (text.includes('diabet') || text.includes('patient') || text.includes('clinical') || text.includes('lightgbm') || text.includes('smote')) {
-    return [
-      {
-        title: 'Machine Learning for Diabetes Risk Prediction Using Standard Demographic and Clinical Indicators',
-        authors: ['K. M. Al-Ghamdi', 'S. Rahman', 'E. A. Al-Ammar'],
-        year: 2024,
-        venue: 'IEEE Journal of Biomedical and Health Informatics (JBHI)',
-        doiUrl: 'https://doi.org/10.1109/JBHI.2024.3389102',
-        abstract: 'Evaluates standard Random Forest and XGBoost classifiers on clinical health surveys. Relies on unweighted class distributions without interaction feature engineering or SMOTE-Tomek resampling.',
-        category: 'BASELINE',
-        overlapReason: 'Establishes baseline clinical classification accuracy on survey data but suffers from low minority-class sensitivity.'
-      },
-      {
-        title: 'Hybrid Resampling and Ensemble Learning for Imbalanced Clinical Health Datasets',
-        authors: ['M. Zhang', 'H. Lin', 'P. Johnson'],
-        year: 2025,
-        venue: 'Elsevier Computers in Biology and Medicine',
-        doiUrl: 'https://doi.org/10.1016/j.compbiomed.2025.107892',
-        abstract: 'Applies SMOTE and ADASYN oversampling with CatBoost on cardiovascular datasets. Does not evaluate compound interaction terms like HbA1c × Glucose.',
-        category: 'COMPETITOR',
-        overlapReason: 'Direct competitor in clinical class resampling; proposed work advances feature interaction synergy and LightGBM AUC-ROC performance.'
-      },
-      {
-        title: 'Interpretable Machine Learning in Preventive Healthcare: A Systematic Review of Feature Importance Techniques',
-        authors: ['A. C. Rossi', 'V. Kumar', 'S. Patel'],
-        year: 2023,
-        venue: 'Springer Nature Digital Medicine',
-        doiUrl: 'https://doi.org/10.1038/s41746-023-00891-w',
-        abstract: 'Comprehensive benchmark of SHAP and LIME feature importance in clinical prediction models across 14 large-scale hospital datasets.',
-        category: 'REFERENCE',
-        overlapReason: 'Provides foundational benchmark guidelines for clinical feature importance attribution.'
-      }
-    ];
-  }
-
-  return [
-    {
-      title: `Foundational Methodological Baselines for ${academicTitle.slice(0, 45)}`,
-      authors: ['A. Chen', 'M. Rodriguez', 'K. Sharma'],
-      year: 2024,
-      venue: 'IEEE Transactions on Knowledge and Data Engineering (TKDE)',
-      doiUrl: 'https://doi.org/10.1109/TKDE.2024.3398102',
-      abstract: 'Presents standard optimization baselines across benchmark workloads without dynamic adaptive constraint modeling.',
-      category: 'BASELINE',
-      overlapReason: 'Provides canonical baseline formulation against which the proposed framework is evaluated.'
-    },
-    {
-      title: 'Real-Time Heuristic Adaptation in Constrained Multi-Agent Systems',
-      authors: ['J. Smith', 'L. Zhang'],
-      year: 2025,
-      venue: 'ACM Transactions on Intelligent Systems (TIST)',
-      doiUrl: 'https://doi.org/10.1145/3613904.3642010',
-      abstract: 'Investigates dynamic heuristic adjustments under stationary workload distributions.',
-      category: 'COMPETITOR',
-      overlapReason: 'Direct competitor approach evaluated on stationary workloads.'
-    },
-    {
-      title: 'Empirical Benchmarking Standards in Modern Scalable Frameworks',
-      authors: ['H. Patel', 'E. Neumann'],
-      year: 2023,
-      venue: 'Springer Lecture Notes in Computer Science (LNCS)',
-      doiUrl: 'https://doi.org/10.1007/978-3-031-35891-3_14',
-      abstract: 'A systematic survey outlining reproducibility standards and evaluation metrics.',
-      category: 'REFERENCE',
-      overlapReason: 'Reference taxonomy for empirical evaluation design.'
-    }
-  ];
 }
 
 function generateFallbackResearchGaps(academicTitle: string): ResearchGapItem[] {

@@ -353,7 +353,7 @@ Generates a 1-click downloadable `.zip` package containing:
 | **BibTeX** | Reference Format | Standard reference file format (`.bib`) used in LaTeX typesetting for automatic citation formatting. |
 | **Brier Score** | Calibration Metric | Measures accuracy of probabilistic predictions; strictly lower scores indicate superior model calibration. |
 | **CORE Ranking** | Venue Prestige | International computing research ranking categorizing conferences into `A*` (Flagship), `A` (Top), and `B` (Good). |
-| **Cosine Similarity** | Vector Math | Mathematical measure of angular similarity between two 384-dimensional text embeddings ranging from $0.0$ to $1.0$. |
+| **Cosine Similarity** | Vector Math | Mathematical measure of angular similarity between two text embedding vectors (`gemini-embedding-001` 3072d default, `text-embedding-004` 768d fallback, or dynamic $N$-d TF-IDF N-gram fallback), mapped in this app to a `0`–`100%` overlap score. |
 | **Crossref** | Academic API | Official digital object identifier (DOI) registration agency linking published journal literature. |
 | **Desk Rejection** | Peer Review | Immediate paper rejection by conference program chairs without sending to peer reviewers (often due to formatting or scope). |
 | **Double-Blind Review**| Peer Review | Review process where author identities are concealed from reviewers and vice versa to prevent institutional bias. |

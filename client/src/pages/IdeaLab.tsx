@@ -10,7 +10,6 @@ import { api } from '../services/api';
 
 export function IdeaLab() {
   const navigate = useNavigate();
-  const [intakeMode, setIntakeMode] = useState<'RAW' | 'DRAFT'>('RAW');
   const [projectTitle, setProjectTitle] = useState<string>('');
   const [rawInput, setRawInput] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
@@ -32,8 +31,9 @@ export function IdeaLab() {
   const [newMetricInput, setNewMetricInput] = useState<string>('');
 
   const handleReformulate = async () => {
-    if (!rawInput.trim()) {
-      setError('Please enter your research idea or paste a draft first.');
+    const combinedInput = [projectTitle.trim(), rawInput.trim()].filter(Boolean).join('\n\n');
+    if (!combinedInput) {
+      setError('Please enter a project title or description before refining with AI.');
       return;
     }
     setError(null);
@@ -42,18 +42,20 @@ export function IdeaLab() {
 
     try {
       const response = await api.post('/ai/reformulate', {
-        rawInput,
-        userProfile: { persona: 'Researcher' }
+        rawInput: combinedInput
       });
       const data = response.data.reformulation;
       setReformulated(data);
       setCustomMetrics(data.targetMetrics || []);
-      if (!projectTitle) {
-        setProjectTitle(data.academicTitle || rawInput.slice(0, 50));
+      if (!projectTitle.trim() && data.academicTitle) {
+        setProjectTitle(data.academicTitle);
       }
     } catch (err: any) {
       console.error('Reformulation error:', err);
-      setError('Failed to refine with AI. You can still proceed directly to Stage 2.');
+      setError(
+        err.response?.data?.error ||
+          'AI reformulation is unavailable right now. You can proceed directly to Stage 2 with your input.'
+      );
     } finally {
       setLoading(false);
       setLoadingMessage('');
@@ -61,22 +63,29 @@ export function IdeaLab() {
   };
 
   const handleCreateProject = async (useAiResult: boolean) => {
-    if (!rawInput.trim() && !projectTitle.trim()) {
-      setError('Please provide a project title or research idea before proceeding.');
+    const cleanTitle = projectTitle.trim();
+    const cleanDesc = rawInput.trim();
+    if (!cleanTitle && !cleanDesc) {
+      setError('Please provide a project title or description before proceeding.');
       return;
     }
+    setError(null);
     setLoading(true);
     setLoadingMessage('Initializing project workspace and saving research specification to database...');
 
     try {
-      const titleToSave = projectTitle.trim() || (reformulated ? reformulated.academicTitle : rawInput.slice(0, 50));
+      const titleToSave =
+        useAiResult && reformulated?.academicTitle
+          ? reformulated.academicTitle.trim()
+          : cleanTitle || cleanDesc;
+
       const response = await api.post('/project/create', {
         title: titleToSave,
-        rawInput,
+        rawInput: cleanDesc || cleanTitle,
         academicTitle: useAiResult && reformulated ? reformulated.academicTitle : titleToSave,
-        problemStatement: useAiResult && reformulated ? reformulated.problemStatement : rawInput,
-        methodologyOverview: useAiResult && reformulated ? reformulated.methodologyOverview : rawInput,
-        domain: reformulated?.inferredDomain || 'Computer Science & AI'
+        problemStatement: useAiResult && reformulated ? reformulated.problemStatement : '',
+        methodologyOverview: useAiResult && reformulated ? reformulated.methodologyOverview : cleanDesc,
+        domain: useAiResult && reformulated?.inferredDomain ? reformulated.inferredDomain : ''
       });
       const projectId = response.data.project._id;
       navigate(`/project/${projectId}/report`);
@@ -134,41 +143,15 @@ export function IdeaLab() {
           </div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Formulate Your Research Proposal</h1>
           <p className="text-xs text-slate-600 mt-1">
-            Enter your raw research idea or paste an existing draft. Refine into a publication-ready academic proposal or proceed directly to literature scanning.
+            Enter your project title and optional description or abstract. Proceed directly to live literature scanning, or click Refine with AI only when you want Gemini to rewrite it into a formal academic proposal.
           </p>
         </div>
 
-        {/* Dual Intake Mode Selector */}
-        <div className="flex items-center space-x-3 bg-white p-1.5 border border-slate-200 rounded max-w-md">
-          <button
-            disabled={loading}
-            onClick={() => setIntakeMode('RAW')}
-            className={`flex-1 py-1.5 px-3 rounded text-xs font-medium transition-colors ${
-              intakeMode === 'RAW'
-                ? 'bg-navy-800 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            Mode A: Raw Idea (1–3 Sentences)
-          </button>
-          <button
-            disabled={loading}
-            onClick={() => setIntakeMode('DRAFT')}
-            className={`flex-1 py-1.5 px-3 rounded text-xs font-medium transition-colors ${
-              intakeMode === 'DRAFT'
-                ? 'bg-navy-800 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            Mode B: Existing Draft / Abstract
-          </button>
-        </div>
-
-        {/* Intake Form */}
+        {/* Unified Intake Form */}
         <Card className="space-y-4">
           <Input
-            label="Project Title / Working Identifier"
-            placeholder="e.g. Clinical Diabetes Prediction with LightGBM & SMOTE-Tomek"
+            label="Project Title"
+            placeholder="e.g. Clinical diabetes prediction using SMOTE-Tomek and LightGBM"
             value={projectTitle}
             disabled={loading}
             onChange={(e) => setProjectTitle(e.target.value)}
@@ -176,18 +159,14 @@ export function IdeaLab() {
 
           <div className="flex flex-col space-y-1.5">
             <label className="text-xs font-semibold text-slate-700 uppercase tracking-wider">
-              {intakeMode === 'RAW' ? 'Describe Your Idea' : 'Paste Draft Text or Abstract'}
+              Description / Abstract <span className="text-slate-400 font-normal normal-case">(optional)</span>
             </label>
             <textarea
               rows={5}
               value={rawInput}
               disabled={loading}
               onChange={(e) => setRawInput(e.target.value)}
-              placeholder={
-                intakeMode === 'RAW'
-                  ? 'e.g. I want to build a machine learning model to predict early diabetes in patients using LightGBM and SMOTE-Tomek to fix class imbalance...'
-                  : 'Paste your experimental methodology, abstract, or draft paragraph here...'
-              }
+              placeholder="Briefly describe your idea, methodology, or paste an existing draft/abstract..."
               className="w-full bg-white border border-slate-300 rounded px-3 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-navy-600 placeholder-slate-400 font-sans disabled:bg-slate-100 disabled:text-slate-400"
             />
           </div>

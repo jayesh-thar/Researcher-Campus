@@ -70,7 +70,7 @@ Authentication utilizes a **Dual-Token JWT Architecture** paired with `bcrypt` p
 
 ## 🌐 3. 5-Engine Literature Scan & Cosine Similarity Gate Algorithm
 
-When a researcher initiates Stage 2 Literature Verification, the server executes parallel requests across 5 global academic databases and calculates a **384-Dimensional Cosine Similarity Overlap**:
+When a researcher initiates Stage 2 Literature Verification, the server executes parallel requests across 5 global academic databases and calculates **Vector Cosine Similarity Overlap** using live Gemini embeddings (`gemini-embedding-001` 3072d default / `text-embedding-004` 768d fallback, with a dynamic $N$-dimensional TF-IDF N-gram fallback):
 
 ```mermaid
 flowchart TD
@@ -84,7 +84,7 @@ flowchart TD
     ParallelScan --> EuropePMC["🌐 Europe PMC (Life Sciences)"]
 
     Crossref & ArXiv & Semantic & OpenAlex & EuropePMC --> Aggregate["Aggregate Candidate Abstracts"]
-    Aggregate --> Cosine["Calculate 384d Cosine Similarity Vector Overlap"]
+    Aggregate --> Cosine["Calculate Cosine Similarity (3072d Gemini / 768d / TF-IDF N-d)"]
     
     Cosine --> Thresholds{"Max Overlap Percentage?"}
     Thresholds -- "< 30% Overlap" --> Pass["🟢 PASS Verdict (Clear Novelty)"]

@@ -7,7 +7,7 @@ export interface ILiteratureItem {
   year: number;
   venue: string;
   doiUrl: string;
-  similarity: number;
+  similarity: number | null;
   keyTakeaway: string;
   category: 'BASELINE' | 'COMPETITOR' | 'REFERENCE';
   bibtex: string;
@@ -39,7 +39,7 @@ export interface IProject extends Document {
   methodologyOverview: string;
   domain: string;
   gateResult: {
-    status: 'PASS' | 'SOFT_WARNING' | 'HARD_STOP';
+    status: 'PENDING' | 'PASS' | 'SOFT_WARNING' | 'HARD_STOP';
     noveltyScore: number;
     maxOverlapPercent: number;
     whitespaceStatement: string;
@@ -96,8 +96,8 @@ const ProjectSchema = new Schema<IProject>({
   domain: { type: String, default: '' },
   currentStage: { type: Number, default: 1 },
   gateResult: {
-    status: { type: String, enum: ['PASS', 'SOFT_WARNING', 'HARD_STOP'], default: 'PASS' },
-    noveltyScore: { type: Number, default: 100 },
+    status: { type: String, enum: ['PENDING', 'PASS', 'SOFT_WARNING', 'HARD_STOP'], default: 'PENDING' },
+    noveltyScore: { type: Number, default: 0 },
     maxOverlapPercent: { type: Number, default: 0 },
     whitespaceStatement: { type: String, default: '' },
     remediationAngle: { type: String }
@@ -109,7 +109,7 @@ const ProjectSchema = new Schema<IProject>({
     year: Number,
     venue: String,
     doiUrl: String,
-    similarity: Number,
+    similarity: { type: Number, default: null },
     keyTakeaway: String,
     category: { type: String, enum: ['BASELINE', 'COMPETITOR', 'REFERENCE'], default: 'BASELINE' },
     bibtex: String

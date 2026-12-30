@@ -15,9 +15,12 @@ router.post('/reformulate', requireAuth, async (req: AuthenticatedRequest, res: 
 
     const reformulation = await reformulateIdea(rawInput, userProfile);
     return res.json({ reformulation });
-  } catch (error) {
+  } catch (error: any) {
     console.error('Reformulate route error:', error);
-    return res.status(500).json({ error: 'Internal Server Error' });
+    const statusCode = error?.statusCode === 503 ? 503 : 500;
+    return res.status(statusCode).json({
+      error: error?.message || 'AI reformulation service is temporarily unavailable. You can proceed directly to Stage 2 with your input.'
+    });
   }
 });
 

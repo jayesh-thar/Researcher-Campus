@@ -1,13 +1,15 @@
 import { ILiteratureItem } from '../models/Project';
-import { generateDynamicLiterature, getGenAIClient } from './geminiService';
+import { getGenAIClient } from './geminiService';
 
 export interface GateScanResult {
-  status: 'PASS' | 'SOFT_WARNING' | 'HARD_STOP';
+  status: 'PENDING' | 'PASS' | 'SOFT_WARNING' | 'HARD_STOP';
   noveltyScore: number;
   maxOverlapPercent: number;
   whitespaceStatement: string;
   remediationAngle?: string;
   literature: ILiteratureItem[];
+  totalHarvested: number;
+  initialScoredCount: number;
   comparedBaseline?: {
     proposedMethodology: string;
     publishedBaselineTitle: string;
@@ -23,7 +25,7 @@ export interface HarvestedRawPaper {
   venue: string;
   doiUrl: string;
   abstract: string;
-  sourceEngine: 'Crossref' | 'arXiv' | 'OpenAlex' | 'Semantic Scholar' | 'Europe PMC' | 'AI Synthesis';
+  sourceEngine: 'Crossref' | 'arXiv' | 'OpenAlex' | 'Semantic Scholar' | 'Europe PMC';
 }
 
 // 5 Live Literature Harvester API Base Endpoints
@@ -35,57 +37,88 @@ export const HARVESTER_ENDPOINTS = {
   EUROPE_PMC: process.env.EUROPE_PMC_API_URL || 'https://www.ebi.ac.uk/europepmc/webservices/rest/search'
 };
 
-const REQUEST_TIMEOUT_MS = 4500;
+const REQUEST_TIMEOUT_MS = 6000;
+const PAPERS_PER_ENGINE = 10;
+const MAX_TOTAL_PAPERS = 50;
+const INITIAL_SCORED_PAPERS = 10;
 
 // Helper to fetch with timeout
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, {
+    return await fetch(url, {
       ...options,
       signal: controller.signal
     });
-    return response;
   } finally {
     clearTimeout(timeoutId);
   }
 }
 
+// Reconstruct readable abstract from OpenAlex inverted index
+function reconstructOpenAlexAbstract(invertedIndex?: Record<string, number[]>): string {
+  if (!invertedIndex || typeof invertedIndex !== 'object') return '';
+  const words: string[] = [];
+  for (const [word, positions] of Object.entries(invertedIndex)) {
+    if (Array.isArray(positions)) {
+      for (const pos of positions) {
+        words[pos] = word;
+      }
+    }
+  }
+  return words.filter(Boolean).join(' ').trim();
+}
+
+// Build a clean, non-duplicated search query from the user's title and description
+export function buildSearchQuery(academicTitle: string, descriptionOrMethodology: string): string {
+  const cleanTitle = (academicTitle || '').trim();
+  const cleanDesc = (descriptionOrMethodology || '').trim();
+
+  if (cleanTitle) {
+    return cleanTitle;
+  }
+  return cleanDesc;
+}
+
 // ==========================================
-// 1. CROSSREF API HARVESTER
+// 1. CROSSREF API HARVESTER (up to 10 papers)
 // ==========================================
 export async function harvestFromCrossref(query: string): Promise<HarvestedRawPaper[]> {
   try {
-    const url = `${HARVESTER_ENDPOINTS.CROSSREF}?query=${encodeURIComponent(query)}&rows=3&select=title,author,DOI,published,container-title,abstract`;
+    const url = `${HARVESTER_ENDPOINTS.CROSSREF}?query=${encodeURIComponent(query)}&rows=${PAPERS_PER_ENGINE}&select=title,author,DOI,published,container-title,abstract`;
     const res = await fetchWithTimeout(url, {
       headers: { 'User-Agent': 'ResearcherCampus/1.0 (mailto:team@researchercampus.org)' }
     });
     if (!res.ok) return [];
     const data = await res.json();
     const items = data?.message?.items || [];
-    
-    return items.map((item: any) => {
-      const title = Array.isArray(item.title) ? item.title[0] : (item.title || 'Untitled Work');
-      const authors = Array.isArray(item.author)
-        ? item.author.map((a: any) => `${a.given || ''} ${a.family || ''}`.trim()).filter(Boolean)
-        : ['Crossref Indexed Authors'];
-      const year = item.published?.['date-parts']?.[0]?.[0] || new Date().getFullYear();
-      const venue = Array.isArray(item['container-title']) ? item['container-title'][0] : (item['container-title'] || 'Academic Journal');
-      const doiUrl = item.DOI ? (item.DOI.startsWith('http') ? item.DOI : `https://doi.org/${item.DOI}`) : 'https://doi.org';
-      const rawAbstract = typeof item.abstract === 'string' ? item.abstract.replace(/<[^>]*>?/gm, '') : '';
-      const abstract = rawAbstract || `${title}. Published in ${venue} (${year}). This baseline establishes empirical benchmarks in ${query}.`;
 
-      return {
-        title,
-        authors: authors.length > 0 ? authors.slice(0, 4) : ['Primary Author et al.'],
-        year,
-        venue,
-        doiUrl,
-        abstract,
-        sourceEngine: 'Crossref' as const
-      };
-    });
+    return items
+      .map((item: any) => {
+        const title = Array.isArray(item.title) ? item.title[0] : (item.title || '');
+        if (!title) return null;
+        const authors = Array.isArray(item.author)
+          ? item.author.map((a: any) => `${a.given || ''} ${a.family || ''}`.trim()).filter(Boolean)
+          : [];
+        const year = item.published?.['date-parts']?.[0]?.[0] || new Date().getFullYear();
+        const venue = Array.isArray(item['container-title']) ? item['container-title'][0] : (item['container-title'] || 'Academic Journal');
+        const doiUrl = item.DOI ? (item.DOI.startsWith('http') ? item.DOI : `https://doi.org/${item.DOI}`) : '';
+        const rawAbstract = typeof item.abstract === 'string'
+          ? item.abstract.replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim()
+          : '';
+
+        return {
+          title,
+          authors: authors.length > 0 ? authors.slice(0, 4) : ['Authors unlisted'],
+          year,
+          venue,
+          doiUrl,
+          abstract: rawAbstract || 'Abstract not provided by Crossref metadata.',
+          sourceEngine: 'Crossref' as const
+        };
+      })
+      .filter(Boolean) as HarvestedRawPaper[];
   } catch (err) {
     console.warn('[Harvester] Crossref fetch error or timeout:', (err as any)?.message);
     return [];
@@ -93,12 +126,12 @@ export async function harvestFromCrossref(query: string): Promise<HarvestedRawPa
 }
 
 // ==========================================
-// 2. ARXIV API HARVESTER (Atom XML Parser)
+// 2. ARXIV API HARVESTER (Atom XML, up to 10 papers)
 // ==========================================
 export async function harvestFromArxiv(query: string): Promise<HarvestedRawPaper[]> {
   try {
-    const cleanQuery = query.replace(/[^a-zA-Z0-9 ]/g, ' ').trim();
-    const url = `${HARVESTER_ENDPOINTS.ARXIV}?search_query=all:${encodeURIComponent(cleanQuery)}&start=0&max_results=3`;
+    const cleanQuery = query.replace(/[^a-zA-Z0-9\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+    const url = `${HARVESTER_ENDPOINTS.ARXIV}?search_query=all:${encodeURIComponent(cleanQuery)}&start=0&max_results=${PAPERS_PER_ENGINE}&sortBy=relevance&sortOrder=descending`;
     const res = await fetchWithTimeout(url);
     if (!res.ok) return [];
     const xml = await res.text();
@@ -107,19 +140,21 @@ export async function harvestFromArxiv(query: string): Promise<HarvestedRawPaper
     const entryRegex = /<entry>([\s\S]*?)<\/entry>/g;
     let match;
 
-    while ((match = entryRegex.exec(xml)) !== null && papers.length < 3) {
+    while ((match = entryRegex.exec(xml)) !== null && papers.length < PAPERS_PER_ENGINE) {
       const entryXml = match[1];
       const titleMatch = /<title>([\s\S]*?)<\/title>/.exec(entryXml);
       const summaryMatch = /<summary>([\s\S]*?)<\/summary>/.exec(entryXml);
       const idMatch = /<id>([\s\S]*?)<\/id>/.exec(entryXml);
       const publishedMatch = /<published>(\d{4})/.exec(entryXml);
 
-      const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : 'arXiv Preprint';
-      const abstract = summaryMatch ? summaryMatch[1].replace(/\s+/g, ' ').trim() : `Preprint exploring ${query}.`;
-      const doiUrl = idMatch ? idMatch[1].trim() : 'https://arxiv.org';
+      const title = titleMatch ? titleMatch[1].replace(/\s+/g, ' ').trim() : '';
+      if (!title) continue;
+      const abstract = summaryMatch
+        ? summaryMatch[1].replace(/\s+/g, ' ').trim()
+        : 'Abstract not provided by arXiv.';
+      const doiUrl = idMatch ? idMatch[1].trim() : '';
       const year = publishedMatch ? parseInt(publishedMatch[1], 10) : new Date().getFullYear();
 
-      // Extract authors
       const authors: string[] = [];
       const authorRegex = /<author>\s*<name>([\s\S]*?)<\/name>\s*<\/author>/g;
       let aMatch;
@@ -129,7 +164,7 @@ export async function harvestFromArxiv(query: string): Promise<HarvestedRawPaper
 
       papers.push({
         title,
-        authors: authors.length > 0 ? authors.slice(0, 4) : ['arXiv Research Group'],
+        authors: authors.length > 0 ? authors.slice(0, 4) : ['Authors unlisted'],
         year,
         venue: 'arXiv Preprint Repository',
         doiUrl,
@@ -146,11 +181,11 @@ export async function harvestFromArxiv(query: string): Promise<HarvestedRawPaper
 }
 
 // ==========================================
-// 3. OPENALEX API HARVESTER
+// 3. OPENALEX API HARVESTER (up to 10 papers, real abstracts)
 // ==========================================
 export async function harvestFromOpenAlex(query: string): Promise<HarvestedRawPaper[]> {
   try {
-    const url = `${HARVESTER_ENDPOINTS.OPENALEX}?search=${encodeURIComponent(query)}&per_page=3`;
+    const url = `${HARVESTER_ENDPOINTS.OPENALEX}?search=${encodeURIComponent(query)}&per_page=${PAPERS_PER_ENGINE}`;
     const res = await fetchWithTimeout(url, {
       headers: { 'User-Agent': 'ResearcherCampus/1.0 (mailto:team@researchercampus.org)' }
     });
@@ -158,26 +193,29 @@ export async function harvestFromOpenAlex(query: string): Promise<HarvestedRawPa
     const data = await res.json();
     const results = data?.results || [];
 
-    return results.map((work: any) => {
-      const title = work.display_name || 'OpenAlex Indexed Publication';
-      const authors = Array.isArray(work.authorships)
-        ? work.authorships.map((a: any) => a.author?.display_name).filter(Boolean)
-        : ['OpenAlex Contributors'];
-      const year = work.publication_year || new Date().getFullYear();
-      const venue = work.primary_location?.source?.display_name || 'Academic Conference / Journal';
-      const doiUrl = work.doi || `https://openalex.org/${work.id || ''}`;
-      const abstract = `${title}. Published in ${venue} (${year}). This work addresses foundational benchmarks in ${query}.`;
+    return results
+      .map((work: any) => {
+        const title = work.display_name || '';
+        if (!title) return null;
+        const authors = Array.isArray(work.authorships)
+          ? work.authorships.map((a: any) => a.author?.display_name).filter(Boolean)
+          : [];
+        const year = work.publication_year || new Date().getFullYear();
+        const venue = work.primary_location?.source?.display_name || 'OpenAlex Indexed Publication';
+        const doiUrl = work.doi || work.id || '';
+        const reconstructedAbstract = reconstructOpenAlexAbstract(work.abstract_inverted_index);
 
-      return {
-        title,
-        authors: authors.length > 0 ? authors.slice(0, 4) : ['Lead Researcher et al.'],
-        year,
-        venue,
-        doiUrl,
-        abstract,
-        sourceEngine: 'OpenAlex' as const
-      };
-    });
+        return {
+          title,
+          authors: authors.length > 0 ? authors.slice(0, 4) : ['Authors unlisted'],
+          year,
+          venue,
+          doiUrl,
+          abstract: reconstructedAbstract || 'Abstract not provided by OpenAlex metadata.',
+          sourceEngine: 'OpenAlex' as const
+        };
+      })
+      .filter(Boolean) as HarvestedRawPaper[];
   } catch (err) {
     console.warn('[Harvester] OpenAlex fetch error or timeout:', (err as any)?.message);
     return [];
@@ -185,36 +223,41 @@ export async function harvestFromOpenAlex(query: string): Promise<HarvestedRawPa
 }
 
 // ==========================================
-// 4. SEMANTIC SCHOLAR API HARVESTER
+// 4. SEMANTIC SCHOLAR API HARVESTER (up to 10 papers)
 // ==========================================
 export async function harvestFromSemanticScholar(query: string): Promise<HarvestedRawPaper[]> {
   try {
-    const url = `${HARVESTER_ENDPOINTS.SEMANTIC_SCHOLAR}?query=${encodeURIComponent(query)}&limit=3&fields=title,authors,year,abstract,venue,url`;
+    const url = `${HARVESTER_ENDPOINTS.SEMANTIC_SCHOLAR}?query=${encodeURIComponent(query)}&limit=${PAPERS_PER_ENGINE}&fields=title,authors,year,abstract,venue,url`;
     const res = await fetchWithTimeout(url);
     if (!res.ok) return [];
     const data = await res.json();
     const papers = data?.data || [];
 
-    return papers.map((paper: any) => {
-      const title = paper.title || 'Semantic Scholar Paper';
-      const authors = Array.isArray(paper.authors)
-        ? paper.authors.map((a: any) => a.name).filter(Boolean)
-        : ['Academic Authors'];
-      const year = paper.year || new Date().getFullYear();
-      const venue = paper.venue || 'Computer Science Proceedings';
-      const doiUrl = paper.url || 'https://www.semanticscholar.org';
-      const abstract = paper.abstract || `${title}. Published in ${venue} (${year}). Proposes foundational methodology for ${query}.`;
+    return papers
+      .map((paper: any) => {
+        const title = paper.title || '';
+        if (!title) return null;
+        const authors = Array.isArray(paper.authors)
+          ? paper.authors.map((a: any) => a.name).filter(Boolean)
+          : [];
+        const year = paper.year || new Date().getFullYear();
+        const venue = paper.venue || 'Semantic Scholar Indexed';
+        const doiUrl = paper.url || '';
+        const abstract = typeof paper.abstract === 'string' && paper.abstract.trim()
+          ? paper.abstract.trim()
+          : 'Abstract not provided by Semantic Scholar.';
 
-      return {
-        title,
-        authors: authors.length > 0 ? authors.slice(0, 4) : ['Key Researchers'],
-        year,
-        venue,
-        doiUrl,
-        abstract,
-        sourceEngine: 'Semantic Scholar' as const
-      };
-    });
+        return {
+          title,
+          authors: authors.length > 0 ? authors.slice(0, 4) : ['Authors unlisted'],
+          year,
+          venue,
+          doiUrl,
+          abstract,
+          sourceEngine: 'Semantic Scholar' as const
+        };
+      })
+      .filter(Boolean) as HarvestedRawPaper[];
   } catch (err) {
     console.warn('[Harvester] Semantic Scholar fetch error or timeout:', (err as any)?.message);
     return [];
@@ -222,35 +265,40 @@ export async function harvestFromSemanticScholar(query: string): Promise<Harvest
 }
 
 // ==========================================
-// 5. EUROPE PMC API HARVESTER
+// 5. EUROPE PMC API HARVESTER (up to 10 papers)
 // ==========================================
 export async function harvestFromEuropePMC(query: string): Promise<HarvestedRawPaper[]> {
   try {
-    const url = `${HARVESTER_ENDPOINTS.EUROPE_PMC}?query=${encodeURIComponent(query)}&format=json&pageSize=3`;
+    const url = `${HARVESTER_ENDPOINTS.EUROPE_PMC}?query=${encodeURIComponent(query)}&format=json&pageSize=${PAPERS_PER_ENGINE}`;
     const res = await fetchWithTimeout(url);
     if (!res.ok) return [];
     const data = await res.json();
     const resultList = data?.resultList?.result || [];
 
-    return resultList.map((item: any) => {
-      const title = item.title || 'Europe PMC Indexed Article';
-      const authorStr = item.authorString || 'Europe PMC Authors';
-      const authors = authorStr.split(',').map((s: string) => s.trim()).filter(Boolean);
-      const year = item.pubYear ? parseInt(item.pubYear, 10) : new Date().getFullYear();
-      const venue = item.journalTitle || 'Scientific Journal';
-      const doiUrl = item.doi ? `https://doi.org/${item.doi}` : 'https://europepmc.org';
-      const abstract = item.abstractText ? item.abstractText.replace(/<[^>]*>?/gm, '') : `${title}. Published in ${venue} (${year}).`;
+    return resultList
+      .map((item: any) => {
+        const title = item.title || '';
+        if (!title) return null;
+        const authorStr = item.authorString || '';
+        const authors = authorStr ? authorStr.split(',').map((s: string) => s.trim()).filter(Boolean) : [];
+        const year = item.pubYear ? parseInt(item.pubYear, 10) : new Date().getFullYear();
+        const venue = item.journalTitle || 'Europe PMC Indexed Journal';
+        const doiUrl = item.doi ? `https://doi.org/${item.doi}` : '';
+        const abstract = item.abstractText
+          ? item.abstractText.replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim()
+          : 'Abstract not provided by Europe PMC.';
 
-      return {
-        title,
-        authors: authors.length > 0 ? authors.slice(0, 4) : ['Biomedical & AI Authors'],
-        year,
-        venue,
-        doiUrl,
-        abstract,
-        sourceEngine: 'Europe PMC' as const
-      };
-    });
+        return {
+          title,
+          authors: authors.length > 0 ? authors.slice(0, 4) : ['Authors unlisted'],
+          year,
+          venue,
+          doiUrl,
+          abstract,
+          sourceEngine: 'Europe PMC' as const
+        };
+      })
+      .filter(Boolean) as HarvestedRawPaper[];
   } catch (err) {
     console.warn('[Harvester] Europe PMC fetch error or timeout:', (err as any)?.message);
     return [];
@@ -324,13 +372,13 @@ export function calculateTfIdfVectorCosineSimilarity(textA: string, textB: strin
 export async function calculateLiveEmbeddingSimilarity(textA: string, textB: string): Promise<number> {
   const client = getGenAIClient();
   if (client) {
-    const candidateEmbeddingModels = ['gemini-embedding-001', 'text-embedding-004'];
+    const candidateEmbeddingModels = ['gemini-embedding-2', 'gemini-embedding-001'];
     for (const embModel of candidateEmbeddingModels) {
       try {
         const embeddingModel = client.getGenerativeModel({ model: embModel });
         const [embA, embB] = await Promise.all([
-          embeddingModel.embedContent(textA.slice(0, 1000)),
-          embeddingModel.embedContent(textB.slice(0, 1000))
+          embeddingModel.embedContent(textA),
+          embeddingModel.embedContent(textB)
         ]);
         const vectorA = embA.embedding?.values;
         const vectorB = embB.embedding?.values;
@@ -344,8 +392,52 @@ export async function calculateLiveEmbeddingSimilarity(textA: string, textB: str
     }
   }
 
-  // Pure TF-IDF N-Gram Vector Cosine Similarity
+  // Deterministic TF-IDF N-Gram Vector Cosine Similarity fallback
   return calculateTfIdfVectorCosineSimilarity(textA, textB);
+}
+
+// Score a batch of existing papers (used for lazy-loading "Load More" batches)
+export async function scoreLiteratureBatch(
+  referenceText: string,
+  papers: ILiteratureItem[]
+): Promise<ILiteratureItem[]> {
+  const scored = await Promise.all(
+    papers.map(async (paper) => {
+      if (typeof paper.similarity === 'number') {
+        return paper;
+      }
+      const compareTarget = `${paper.title}. ${paper.keyTakeaway}`;
+      const similarity = await calculateLiveEmbeddingSimilarity(referenceText, compareTarget);
+      return {
+        ...paper,
+        similarity
+      };
+    })
+  );
+  return scored;
+}
+
+// Round-robin merge across engines so every harvester is fairly represented
+function interleaveAndDeduplicate(buckets: HarvestedRawPaper[][]): HarvestedRawPaper[] {
+  const seenTitles = new Set<string>();
+  const merged: HarvestedRawPaper[] = [];
+  const maxLen = Math.max(0, ...buckets.map((b) => b.length));
+
+  for (let i = 0; i < maxLen; i++) {
+    for (const bucket of buckets) {
+      if (i >= bucket.length) continue;
+      const paper = bucket[i];
+      const normalized = paper.title.toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (!seenTitles.has(normalized) && normalized.length > 5) {
+        seenTitles.add(normalized);
+        merged.push(paper);
+        if (merged.length >= MAX_TOTAL_PAPERS) {
+          return merged;
+        }
+      }
+    }
+  }
+  return merged;
 }
 
 // ==========================================
@@ -356,10 +448,12 @@ export async function executeMultiEngineLiteratureScan(
   problemStatement: string,
   methodologyOverview: string
 ): Promise<GateScanResult> {
-  const query = `${academicTitle} ${methodologyOverview}`.slice(0, 120);
-  console.log(`[Harvester] Concurrently querying 5 Academic Search Engines for: "${query}"`);
+  const query = buildSearchQuery(academicTitle, methodologyOverview || problemStatement);
+  const referenceText = [academicTitle, methodologyOverview || problemStatement].filter(Boolean).join('. ');
 
-  // Execute all 5 real public API calls concurrently with Promise.allSettled
+  console.log(`[Harvester] Querying 5 live academic engines concurrently for: "${query}"`);
+
+  // Execute all 5 real public API calls concurrently
   const [crossrefRes, arxivRes, openalexRes, semanticRes, europeRes] = await Promise.allSettled([
     harvestFromCrossref(query),
     harvestFromArxiv(query),
@@ -368,101 +462,90 @@ export async function executeMultiEngineLiteratureScan(
     harvestFromEuropePMC(query)
   ]);
 
-  const liveHarvested: HarvestedRawPaper[] = [];
-  if (crossrefRes.status === 'fulfilled') liveHarvested.push(...crossrefRes.value);
-  if (arxivRes.status === 'fulfilled') liveHarvested.push(...arxivRes.value);
-  if (openalexRes.status === 'fulfilled') liveHarvested.push(...openalexRes.value);
-  if (semanticRes.status === 'fulfilled') liveHarvested.push(...semanticRes.value);
-  if (europeRes.status === 'fulfilled') liveHarvested.push(...europeRes.value);
+  const buckets: HarvestedRawPaper[][] = [
+    crossrefRes.status === 'fulfilled' ? crossrefRes.value : [],
+    arxivRes.status === 'fulfilled' ? arxivRes.value : [],
+    openalexRes.status === 'fulfilled' ? openalexRes.value : [],
+    semanticRes.status === 'fulfilled' ? semanticRes.value : [],
+    europeRes.status === 'fulfilled' ? europeRes.value : []
+  ];
 
-  console.log(`[Harvester] Harvested ${liveHarvested.length} real published papers across 5 live academic engines.`);
-
-  // Deduplicate harvested papers by sanitized title
-  const seenTitles = new Set<string>();
-  const uniquePapers: HarvestedRawPaper[] = [];
-
-  for (const paper of liveHarvested) {
-    const normalized = paper.title.toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (!seenTitles.has(normalized) && normalized.length > 5) {
-      seenTitles.add(normalized);
-      uniquePapers.push(paper);
-    }
-  }
-
-  // If live APIs were unreachable or returned fewer than 3 papers, complement with dynamic synthesis
-  if (uniquePapers.length < 3) {
-    try {
-      const synthetic = await generateDynamicLiterature(academicTitle, methodologyOverview);
-      for (const p of synthetic) {
-        uniquePapers.push({
-          title: p.title,
-          authors: p.authors,
-          year: p.year,
-          venue: p.venue,
-          doiUrl: p.doiUrl,
-          abstract: p.abstract,
-          sourceEngine: 'AI Synthesis'
-        });
-      }
-    } catch {
-      // Keep whatever real papers we have
-    }
-  }
-
-  // Select top candidate papers (up to 4)
-  const candidateSelection = uniquePapers.slice(0, 4);
-
-  // Compute mathematical vector cosine similarity concurrently across all candidate papers
-  const similarities = await Promise.all(
-    candidateSelection.map((p) => calculateLiveEmbeddingSimilarity(methodologyOverview, p.abstract))
+  const uniquePapers = interleaveAndDeduplicate(buckets);
+  console.log(
+    `[Harvester] Collected ${uniquePapers.length} unique real papers ` +
+      `(Crossref: ${buckets[0].length}, arXiv: ${buckets[1].length}, OpenAlex: ${buckets[2].length}, ` +
+      `Semantic Scholar: ${buckets[3].length}, Europe PMC: ${buckets[4].length}).`
   );
 
-  let maxOverlap = 0;
-  const processedLiterature: ILiteratureItem[] = [];
-
-  for (let idx = 0; idx < candidateSelection.length; idx++) {
-    const paper = candidateSelection[idx];
-    const similarity = similarities[idx] || 0;
-    if (similarity > maxOverlap) maxOverlap = similarity;
-
+  // Build standardized ILiteratureItem list (up to 50 papers total)
+  const allItems: ILiteratureItem[] = uniquePapers.map((paper, idx) => {
+    const authorKey = (paper.authors[0] || 'author').toLowerCase().replace(/[^a-z]/g, '') || 'ref';
+    const bibtexKey = `${authorKey}${paper.year}_${idx + 1}`;
     const category: 'BASELINE' | 'COMPETITOR' | 'REFERENCE' =
       idx === 0 ? 'BASELINE' : idx === 1 ? 'COMPETITOR' : 'REFERENCE';
 
-    const authorKey = (paper.authors[0] || 'author').toLowerCase().replace(/[^a-z]/g, '');
-    const bibtexKey = `${authorKey}${paper.year}`;
-
-    processedLiterature.push({
+    return {
       id: `lit-${idx + 1}`,
       title: paper.title,
       authors: paper.authors,
       year: paper.year,
       venue: `${paper.venue} (${paper.sourceEngine})`,
       doiUrl: paper.doiUrl,
-      similarity,
+      similarity: null,
       keyTakeaway: paper.abstract,
       category,
       bibtex: `@article{${bibtexKey},\n  author = {${paper.authors.join(' and ')}},\n  title = {${paper.title}},\n  journal = {${paper.venue}},\n  year = {${paper.year}},\n  url = {${paper.doiUrl}}\n}`
-    });
+    };
+  });
+
+  // Honest empty state if all 5 live APIs returned nothing
+  if (allItems.length === 0) {
+    return {
+      status: 'PENDING',
+      noveltyScore: 0,
+      maxOverlapPercent: 0,
+      whitespaceStatement:
+        'No live papers were returned from the 5 academic databases (Crossref, arXiv, OpenAlex, Semantic Scholar, Europe PMC). Please check network connectivity or refine your title and try scanning again.',
+      literature: [],
+      totalHarvested: 0,
+      initialScoredCount: 0
+    };
   }
 
-  // Determine Gate Verdict based on exact threshold criteria
+  // Score ONLY the initial batch (top 10 papers) for speed and quota efficiency;
+  // remaining papers (11–50) are lazy-loaded and scored on demand via /api/literature/score-batch
+  const initialBatch = allItems.slice(0, INITIAL_SCORED_PAPERS);
+  const remainingBatch = allItems.slice(INITIAL_SCORED_PAPERS);
+
+  const scoredInitial = await scoreLiteratureBatch(referenceText, initialBatch);
+  scoredInitial.sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0));
+
+  // Assign categories based on actual similarity ranking in the top 10
+  const rankedInitial = scoredInitial.map((item, idx) => ({
+    ...item,
+    category: (idx === 0 ? 'BASELINE' : idx <= 2 ? 'COMPETITOR' : 'REFERENCE') as 'BASELINE' | 'COMPETITOR' | 'REFERENCE'
+  }));
+
+  const maxOverlap = rankedInitial.reduce((max, p) => Math.max(max, p.similarity ?? 0), 0);
+  const noveltyScore = Math.max(0, 100 - maxOverlap);
+
   let status: 'PASS' | 'SOFT_WARNING' | 'HARD_STOP' = 'PASS';
-  let remediationAngle: string | undefined = undefined;
+  let remediationAngle: string | undefined;
 
   if (maxOverlap > 45) {
     status = 'HARD_STOP';
-    remediationAngle = 'High methodology overlap detected against published baseline. Pivot by integrating specialized loss functions, minority-class sensitivity constraints, or compound non-linear feature representations.';
+    remediationAngle =
+      'High overlap detected against one or more live papers. Consider differentiating your methodology, dataset, feature engineering, or evaluation metrics.';
   } else if (maxOverlap >= 25) {
     status = 'SOFT_WARNING';
-    remediationAngle = 'Moderate methodology overlap detected. Clearly delineate your novel preprocessing pipeline, hyperparameter tuning heuristics, and cross-dataset generalizability.';
-  } else {
-    status = 'PASS';
+    remediationAngle =
+      'Moderate overlap detected with existing literature. Clearly explain how your approach improves upon the closest baseline papers below.';
   }
 
-  const noveltyScore = Math.max(15, 100 - maxOverlap);
-  const baselinePaper = processedLiterature[0];
-
-  const whitespaceStatement = `Existing literature (e.g. ${baselinePaper?.title || 'published baselines'}) primarily focuses on standard linear/unweighted classifications without addressing compound feature interaction dynamics or domain-specific constraints. The proposed methodology introduces end-to-end integration of interaction feature representations with optimized predictive ensembles.`;
+  const baselinePaper = rankedInitial[0];
+  const whitespaceStatement =
+    `Scanned ${allItems.length} unique real papers across 5 academic databases and scored the top ${rankedInitial.length}. ` +
+    `Closest match: "${baselinePaper.title}" (${baselinePaper.similarity ?? 0}% overlap).`;
 
   return {
     status,
@@ -470,17 +553,14 @@ export async function executeMultiEngineLiteratureScan(
     maxOverlapPercent: maxOverlap,
     whitespaceStatement,
     remediationAngle,
-    literature: processedLiterature,
+    literature: [...rankedInitial, ...remainingBatch],
+    totalHarvested: allItems.length,
+    initialScoredCount: rankedInitial.length,
     comparedBaseline: {
-      proposedMethodology: methodologyOverview,
-      publishedBaselineTitle: baselinePaper?.title || 'Standard Baseline Model',
-      publishedMethodology: baselinePaper?.keyTakeaway || 'Standard baseline literature approaches.',
-      highlightedOverlaps: [
-        'Supervised classification evaluation frameworks',
-        'Standard cross-entropy optimization objectives',
-        'Tabular feature preprocessing paradigms'
-      ]
+      proposedMethodology: referenceText,
+      publishedBaselineTitle: baselinePaper.title,
+      publishedMethodology: baselinePaper.keyTakeaway,
+      highlightedOverlaps: []
     }
   };
 }
-

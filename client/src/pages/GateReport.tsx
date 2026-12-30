@@ -11,7 +11,7 @@ import { Badge } from '../components/ui/Badge';
 import { api } from '../services/api';
 
 export interface GateScanData {
-  status: 'PASS' | 'SOFT_WARNING' | 'HARD_STOP';
+  status: 'PENDING' | 'PASS' | 'SOFT_WARNING' | 'HARD_STOP';
   noveltyScore: number;
   maxOverlapPercent: number;
   whitespaceStatement: string;
@@ -23,12 +23,14 @@ export interface GateScanData {
     year: number;
     venue: string;
     doiUrl: string;
-    similarity: number;
+    similarity: number | null;
     keyTakeaway: string;
     category: 'BASELINE' | 'COMPETITOR' | 'REFERENCE';
     bibtex: string;
   }>;
 }
+
+const PAGE_SIZE = 10;
 
 export function GateReport() {
   const { id } = useParams<{ id: string }>();
@@ -37,6 +39,9 @@ export function GateReport() {
   const [scanStep, setScanStep] = useState<number>(0);
   const [gateData, setGateData] = useState<GateScanData | null>(null);
   const [projectTitle, setProjectTitle] = useState<string>('');
+  const [projectRef, setProjectRef] = useState<any>(null);
+  const [visibleCount, setVisibleCount] = useState<number>(PAGE_SIZE);
+  const [loadingMore, setLoadingMore] = useState<boolean>(false);
   
   // Paper Detail Modal State
   const [selectedPaper, setSelectedPaper] = useState<any | null>(null);
@@ -47,54 +52,57 @@ export function GateReport() {
     'Harvesting arXiv Scientific Preprints...',
     'Querying OpenAlex Global Scholarly Graph...',
     'Scanning Semantic Scholar & Europe PMC...',
-    'Gemini AI Computing 384d Vector Cosine Embeddings...'
+    'Gemini AI Computing Vector Cosine Embeddings...'
   ];
 
-  const loadGateReport = async () => {
+  const runLiveScan = async (project: any) => {
+    setScanningEngines(true);
+    for (let i = 0; i < scanStepsList.length; i++) {
+      setScanStep(i);
+      await new Promise((r) => setTimeout(r, 150));
+    }
+
+    const scanRes = await api.post('/literature/scan', {
+      projectId: id,
+      academicTitle: project?.academicTitle || project?.title || '',
+      problemStatement: project?.problemStatement || '',
+      methodologyOverview: project?.methodologyOverview || project?.rawInput || ''
+    });
+
+    const scanResult: GateScanData = scanRes.data.gateScan;
+    setGateData(scanResult);
+    setVisibleCount(PAGE_SIZE);
+    await api.put(`/project/${id}/stage`, { stage: 2 });
+  };
+
+  const loadGateReport = async (forceRescan = false) => {
     setLoading(true);
 
     try {
-      // 1. Fetch real project data
       const projRes = await api.get(`/project/${id || 'demo'}`);
       const project = projRes.data.project;
       if (project) {
+        setProjectRef(project);
         setProjectTitle(project.academicTitle || project.title || 'Research Project');
 
-        // HYDRATION FIRST: If literature & gate result already exist, hydrate directly!
-        if (project.literature && project.literature.length > 0 && project.gateResult) {
+        // HYDRATION FIRST: If literature already exists, hydrate directly
+        if (!forceRescan && project.literature && project.literature.length > 0 && project.gateResult) {
           setGateData({
-            status: project.gateResult.status || 'PASS',
-            noveltyScore: project.gateResult.noveltyScore ?? 92,
-            maxOverlapPercent: project.gateResult.maxOverlapPercent ?? 15,
-            whitespaceStatement: project.gateResult.whitespaceStatement || 'Novel methodology with empirical differentiation from published baselines.',
+            status: project.gateResult.status || 'PENDING',
+            noveltyScore: project.gateResult.noveltyScore ?? 0,
+            maxOverlapPercent: project.gateResult.maxOverlapPercent ?? 0,
+            whitespaceStatement: project.gateResult.whitespaceStatement || '',
             remediationAngle: project.gateResult.remediationAngle,
             literature: project.literature
           });
-          // Advance stage to 2 (idempotent — $max never goes back)
+          setVisibleCount(PAGE_SIZE);
           await api.put(`/project/${id}/stage`, { stage: 2 });
           setLoading(false);
           return;
         }
       }
 
-      // 2. Only run 5-engine scan if project has NOT been scanned yet
-      setScanningEngines(true);
-      for (let i = 0; i < scanStepsList.length; i++) {
-        setScanStep(i);
-        await new Promise((r) => setTimeout(r, 200));
-      }
-
-      const scanRes = await api.post('/literature/scan', {
-        projectId: id,
-        academicTitle: project?.academicTitle || project?.title || 'Academic Methodology',
-        problemStatement: project?.problemStatement || '',
-        methodologyOverview: project?.methodologyOverview || project?.rawInput || ''
-      });
-
-      const scanResult: GateScanData = scanRes.data.gateScan;
-      setGateData(scanResult);
-      // Advance stage to 2 after first scan completes
-      await api.put(`/project/${id}/stage`, { stage: 2 });
+      await runLiveScan(project || projectRef);
     } catch (err) {
       console.error('Failed to load Gate report:', err);
     } finally {
@@ -103,8 +111,42 @@ export function GateReport() {
     }
   };
 
+  const handleLoadMore = async () => {
+    if (!gateData) return;
+    const nextEnd = Math.min(gateData.literature.length, visibleCount + PAGE_SIZE);
+    const nextBatch = gateData.literature.slice(visibleCount, nextEnd);
+    const unscoredIds = nextBatch.filter((p) => typeof p.similarity !== 'number').map((p) => p.id);
+
+    setVisibleCount(nextEnd);
+
+    if (unscoredIds.length > 0 && id) {
+      setLoadingMore(true);
+      try {
+        const res = await api.post('/literature/score-batch', {
+          projectId: id,
+          paperIds: unscoredIds
+        });
+        const updatedMap = new Map<string, any>(
+          (res.data.updatedPapers || []).map((p: any) => [p.id, p])
+        );
+        setGateData((prev) =>
+          prev
+            ? {
+                ...prev,
+                literature: prev.literature.map((p) => updatedMap.get(p.id) || p)
+              }
+            : prev
+        );
+      } catch (err) {
+        console.error('Failed to score next batch:', err);
+      } finally {
+        setLoadingMore(false);
+      }
+    }
+  };
+
   useEffect(() => {
-    loadGateReport();
+    loadGateReport(false);
   }, [id]);
 
   const handleCopyBibtex = (bibtex: string) => {
@@ -121,6 +163,8 @@ export function GateReport() {
         return <Badge variant="warning">🟡 Moderate Overlap (Review Baselines)</Badge>;
       case 'HARD_STOP':
         return <Badge variant="stop">🔴 High Overlap with Existing Papers</Badge>;
+      case 'PENDING':
+        return <Badge variant="info">⚪ Pending Live Results</Badge>;
       default:
         return <Badge variant="info">Evaluation Complete</Badge>;
     }
@@ -147,7 +191,15 @@ export function GateReport() {
             )}
           </div>
 
-          <div className="flex items-center">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="md"
+              disabled={loading || scanningEngines}
+              onClick={() => loadGateReport(true)}
+            >
+              Re-Scan Databases
+            </Button>
             <Link to={`/project/${id || 'demo'}/whitespace`}>
               <Button size="md" rightIcon={<ArrowRight className="w-4 h-4" />}>
                 Proceed to Stage 3: Whitespace Board
@@ -271,61 +323,88 @@ export function GateReport() {
                     Explore existing papers to compare methodologies and cite as baselines. Click any paper to view abstract and BibTeX citation.
                   </p>
                 </div>
-                <Badge variant="info">{gateData.literature.length} Related Papers</Badge>
+                <Badge variant="info">
+                  Showing {Math.min(visibleCount, gateData.literature.length)} of {gateData.literature.length} Papers
+                </Badge>
               </div>
 
-              <div className="grid grid-cols-1 gap-4">
-                {gateData.literature.map((paper) => (
-                  <Card
-                    key={paper.id}
-                    className="bg-white border-slate-200 hover:border-navy-800 transition-all cursor-pointer space-y-3"
-                    onClick={() => setSelectedPaper(paper)}
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                      <div className="space-y-1">
-                        <div className="flex items-center space-x-2">
-                          <Badge variant={paper.category === 'BASELINE' ? 'stop' : paper.category === 'COMPETITOR' ? 'warning' : 'info'} size="sm">
-                            {paper.category}
-                          </Badge>
-                          <span className="font-mono text-xs text-slate-500 font-semibold">{paper.venue} ({paper.year})</span>
+              {gateData.literature.length === 0 ? (
+                <Card className="bg-white border-slate-200 p-6 text-center text-xs text-slate-600 space-y-3">
+                  <p>No live papers were returned from the 5 academic databases. Try refining your title or clicking Re-Scan Databases.</p>
+                </Card>
+              ) : (
+                <div className="grid grid-cols-1 gap-4">
+                  {gateData.literature.slice(0, visibleCount).map((paper) => (
+                    <Card
+                      key={paper.id}
+                      className="bg-white border-slate-200 hover:border-navy-800 transition-all cursor-pointer space-y-3"
+                      onClick={() => setSelectedPaper(paper)}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant={paper.category === 'BASELINE' ? 'stop' : paper.category === 'COMPETITOR' ? 'warning' : 'info'} size="sm">
+                              {paper.category}
+                            </Badge>
+                            <span className="font-mono text-xs text-slate-500 font-semibold">{paper.venue} ({paper.year})</span>
+                          </div>
+                          <h3 className="font-bold text-slate-900 text-sm hover:text-navy-800">{paper.title}</h3>
+                          <p className="text-xs text-slate-500 font-mono">Authors: {paper.authors.join(', ')}</p>
                         </div>
-                        <h3 className="font-bold text-slate-900 text-sm hover:text-navy-800">{paper.title}</h3>
-                        <p className="text-xs text-slate-500 font-mono">Authors: {paper.authors.join(', ')}</p>
+
+                        <div className="text-right shrink-0">
+                          {typeof paper.similarity === 'number' ? (
+                            <span className="font-mono text-xs font-bold text-navy-800">
+                              {paper.similarity}% Overlap
+                            </span>
+                          ) : (
+                            <span className="font-mono text-[11px] text-slate-400">
+                              {loadingMore ? 'Scoring...' : 'Not Scored'}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="text-right shrink-0">
-                        <span className="font-mono text-xs font-bold text-navy-800">
-                          {paper.similarity}% Overlap
+                      <div className="bg-slate-50 border border-slate-100 p-3 rounded space-y-1 text-xs">
+                        <span className="font-bold text-slate-700 uppercase tracking-wider block font-mono text-[10px]">
+                          Paper Summary:
                         </span>
+                        <p className="text-slate-700 leading-relaxed font-sans">{paper.keyTakeaway}</p>
                       </div>
-                    </div>
 
-                    <div className="bg-slate-50 border border-slate-100 p-3 rounded space-y-1 text-xs">
-                      <span className="font-bold text-slate-700 uppercase tracking-wider block font-mono text-[10px]">
-                        Paper Summary:
-                      </span>
-                      <p className="text-slate-700 leading-relaxed font-sans">{paper.keyTakeaway}</p>
-                    </div>
+                      <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-xs font-mono">
+                        <span className="text-navy-800 font-semibold flex items-center">
+                          <Eye className="w-3.5 h-3.5 mr-1" /> View Abstract & BibTeX
+                        </span>
+                        {paper.doiUrl && (
+                          <a
+                            href={paper.doiUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="text-slate-500 hover:text-navy-800 hover:underline flex items-center"
+                          >
+                            Publisher Link <ExternalLink className="w-3 h-3 ml-1" />
+                          </a>
+                        )}
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              )}
 
-                    <div className="flex items-center justify-between pt-1 border-t border-slate-100 text-xs font-mono">
-                      <span className="text-navy-800 font-semibold flex items-center">
-                        <Eye className="w-3.5 h-3.5 mr-1" /> View Abstract & BibTeX
-                      </span>
-                      {paper.doiUrl && (
-                        <a
-                          href={paper.doiUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="text-slate-500 hover:text-navy-800 hover:underline flex items-center"
-                        >
-                          Publisher Link <ExternalLink className="w-3 h-3 ml-1" />
-                        </a>
-                      )}
-                    </div>
-                  </Card>
-                ))}
-              </div>
+              {visibleCount < gateData.literature.length && (
+                <div className="flex justify-center pt-2">
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    isLoading={loadingMore}
+                    onClick={handleLoadMore}
+                  >
+                    Load More Papers ({Math.min(PAGE_SIZE, gateData.literature.length - visibleCount)} more — {gateData.literature.length - visibleCount} remaining)
+                  </Button>
+                </div>
+              )}
             </div>
           </>
         ) : (

@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
-import { executeMultiEngineLiteratureScan } from '../services/literatureService';
+import { executeMultiEngineLiteratureScan, scoreLiteratureBatch } from '../services/literatureService';
 import { Project, ILiteratureItem } from '../models/Project';
+import { User } from '../models/User';
 import { requireAuth, AuthenticatedRequest } from '../middlewares/authMiddleware';
 import { findUserProject } from '../utils/projectAuth';
 
@@ -23,14 +24,14 @@ const handleLiteratureScan = async (req: AuthenticatedRequest, res: Response) =>
   try {
     const { projectId, academicTitle, problemStatement, methodologyOverview } = req.body;
 
-    if (!academicTitle || !methodologyOverview) {
-      return res.status(400).json({ error: 'academicTitle and methodologyOverview are required' });
+    if (!academicTitle && !methodologyOverview) {
+      return res.status(400).json({ error: 'academicTitle or methodologyOverview is required' });
     }
 
     const gateScan = await executeMultiEngineLiteratureScan(
-      academicTitle,
+      academicTitle || '',
       problemStatement || '',
-      methodologyOverview
+      methodologyOverview || ''
     );
 
     if (projectId) {
@@ -66,6 +67,74 @@ const handleLiteratureScan = async (req: AuthenticatedRequest, res: Response) =>
 
 router.post('/literature/scan', requireAuth, handleLiteratureScan);
 router.post('/scan', requireAuth, handleLiteratureScan);
+
+// POST /api/literature/score-batch - Lazy-score next batch of papers on "Load More"
+router.post('/literature/score-batch', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { projectId, paperIds } = req.body;
+    if (!projectId || !Array.isArray(paperIds) || paperIds.length === 0) {
+      return res.status(400).json({ error: 'projectId and non-empty paperIds array are required' });
+    }
+
+    const { project, status, error } = await findUserProject(projectId, req.user?.userId);
+    if (!project) {
+      return res.status(status).json({ error });
+    }
+
+    const referenceText = [
+      project.academicTitle || project.title,
+      project.methodologyOverview || project.rawInput || project.problemStatement
+    ]
+      .filter(Boolean)
+      .join('. ');
+
+    const targetSet = new Set<string>(paperIds);
+    const toScore = project.literature.filter((p) => targetSet.has(p.id) && typeof p.similarity !== 'number');
+
+    if (toScore.length === 0) {
+      return res.json({
+        updatedPapers: project.literature.filter((p) => targetSet.has(p.id))
+      });
+    }
+
+    const plainToScore = toScore.map((p) => ({
+      id: p.id,
+      title: p.title,
+      authors: p.authors,
+      year: p.year,
+      venue: p.venue,
+      doiUrl: p.doiUrl,
+      similarity: p.similarity,
+      keyTakeaway: p.keyTakeaway,
+      category: p.category,
+      bibtex: p.bibtex
+    }));
+
+    const scoredBatch = await scoreLiteratureBatch(referenceText, plainToScore);
+    const scoreMap = new Map<string, number>();
+    for (const s of scoredBatch) {
+      if (typeof s.similarity === 'number') {
+        scoreMap.set(s.id, s.similarity);
+      }
+    }
+
+    for (const paper of project.literature) {
+      const newScore = scoreMap.get(paper.id);
+      if (typeof newScore === 'number') {
+        paper.similarity = newScore;
+      }
+    }
+
+    await project.save();
+
+    return res.json({
+      updatedPapers: project.literature.filter((p) => targetSet.has(p.id))
+    });
+  } catch (error) {
+    console.error('Score batch route error:', error);
+    return res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
 
 // GET /api/project/:id/gaps - Synthesize research gaps (generate once, cache in DB)
 router.get('/project/:id/gaps', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -186,24 +255,39 @@ const handleProjectCreate = async (req: AuthenticatedRequest, res: Response) => 
     const userId = req.user?.userId;
     const { title, rawInput, academicTitle, problemStatement, methodologyOverview, domain } = req.body;
 
-    if (!title && !rawInput) {
-      return res.status(400).json({ error: 'Title or raw input is required' });
+    const cleanTitle = typeof title === 'string' ? title.trim() : '';
+    const cleanRawInput = typeof rawInput === 'string' ? rawInput.trim() : '';
+
+    if (!cleanTitle && !cleanRawInput) {
+      return res.status(400).json({ error: 'Project title or description is required' });
     }
+
+    // Use user's saved profile domain when none is explicitly provided
+    let resolvedDomain = typeof domain === 'string' ? domain.trim() : '';
+    if (!resolvedDomain && userId) {
+      const userRecord = await User.findById(userId).select('primaryDomain').lean();
+      resolvedDomain = userRecord?.primaryDomain || '';
+    }
+
+    const finalTitle = cleanTitle || cleanRawInput;
+    const finalAcademicTitle = (typeof academicTitle === 'string' && academicTitle.trim()) || finalTitle;
+    const finalProblemStatement = typeof problemStatement === 'string' ? problemStatement.trim() : '';
+    const finalMethodology = typeof methodologyOverview === 'string' ? methodologyOverview.trim() : '';
 
     const project = await Project.create({
       userId,
-      title: title || rawInput?.slice(0, 50) || 'Untitled Proposal',
-      academicTitle: academicTitle || title || rawInput,
-      problemStatement: problemStatement || rawInput,
-      methodologyOverview: methodologyOverview || rawInput,
-      rawInput: rawInput || title,
-      domain: domain || 'Computer Science & AI',
+      title: finalTitle,
+      academicTitle: finalAcademicTitle,
+      problemStatement: finalProblemStatement,
+      methodologyOverview: finalMethodology,
+      rawInput: cleanRawInput || finalTitle,
+      domain: resolvedDomain,
       currentStage: 1,
       gateResult: {
-        status: 'PASS',
-        noveltyScore: 92,
-        maxOverlapPercent: 15,
-        whitespaceStatement: 'Novel methodological integration with verified empirical differentiation from published baselines.'
+        status: 'PENDING',
+        noveltyScore: 0,
+        maxOverlapPercent: 0,
+        whitespaceStatement: ''
       },
       literature: [],
       roadmap: {
@@ -308,7 +392,7 @@ router.get('/project/:id/logs', requireAuth, async (req: AuthenticatedRequest, r
         tokensUsed: 420
       },
       {
-        stage: 'Stage 2: 5-Engine Literature Scan & 384d Cosine Embedding',
+        stage: 'Stage 2: 5-Engine Literature Scan & Vector Cosine Embedding',
         model: 'Multi-Harvester + Gemini Cosine Vectorizer',
         timestamp: project.updatedAt || new Date(),
         status: 'SUCCESS',
