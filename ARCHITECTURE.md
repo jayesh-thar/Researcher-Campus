@@ -68,31 +68,44 @@ Authentication utilizes a **Dual-Token JWT Architecture** paired with `bcrypt` p
 
 ---
 
-## 🌐 3. 5-Engine Literature Scan & Cosine Similarity Gate Algorithm
+## 🌐 3. Stage 1 → Stage 2 Architecture: 5-Engine Literature Scan, Round-Robin & Lazy Embedding
 
-When a researcher initiates Stage 2 Literature Verification, the server executes parallel requests across 5 global academic databases and calculates **Vector Cosine Similarity Overlap** using live Gemini embeddings (`gemini-embedding-001` 3072d default / `text-embedding-004` 768d fallback, with a dynamic $N$-dimensional TF-IDF N-gram fallback):
+When a researcher enters a **Title** (and optional **Description / Abstract**) in Stage 1, they can either click **Refine with AI** (optional Gemini rewrite) or go straight to Stage 2. Stage 2 queries 5 academic databases in parallel (up to 10 papers each → up to 50 unique real papers), interleaves them round-robin, scores the **first 10** immediately with live Gemini embeddings (`gemini-embedding-2` → `gemini-embedding-001` → TF-IDF N-gram fallback), and lazy-scores batches of 10 on **Load More**:
 
 ```mermaid
 flowchart TD
-    Start["User Triggers Stage 2 Literature Scan"] --> Express["Express POST /api/literature/scan"]
-    Express --> ParallelScan["Execute Concurrent 5-Engine Harvester"]
-    
-    ParallelScan --> Crossref["🌐 Crossref API (Journal DOIs)"]
-    ParallelScan --> ArXiv["🌐 arXiv API (2024-2026 Preprints)"]
-    ParallelScan --> Semantic["🌐 Semantic Scholar API (CS & AI)"]
-    ParallelScan --> OpenAlex["🌐 OpenAlex API (Global Research)"]
-    ParallelScan --> EuropePMC["🌐 Europe PMC (Life Sciences)"]
+    S1["Stage 1: User Enters Title + Optional Description"] --> Opt{"Click Refine with AI?"}
+    Opt -- "Yes" --> AI["POST /api/ai/reformulate (Gemini Multi-Model Cascade)"]
+    Opt -- "No (Skip AI)" --> Create["POST /api/project/create (Full text, profile domain, status: PENDING)"]
+    AI --> Create
 
-    Crossref & ArXiv & Semantic & OpenAlex & EuropePMC --> Aggregate["Aggregate Candidate Abstracts"]
-    Aggregate --> Cosine["Calculate Cosine Similarity (3072d Gemini / 768d / TF-IDF N-d)"]
-    
-    Cosine --> Thresholds{"Max Overlap Percentage?"}
-    Thresholds -- "< 30% Overlap" --> Pass["🟢 PASS Verdict (Clear Novelty)"]
-    Thresholds -- "30% - 50% Overlap" --> Warning["🟡 SOFT WARNING (AI Differentiator Triggers)"]
-    Thresholds -- "> 50% Overlap" --> Stop["🔴 HARD STOP (Instant Concept Pivot Angles)"]
+    Create --> S2["Stage 2: POST /api/literature/scan"]
+    S2 --> BuildQ["Build 2 Strings:\n• query = title (or description if title empty)\n• referenceText = title + '. ' + description"]
 
-    Pass & Warning & Stop --> Save["Atomic findByIdAndUpdate to MongoDB"]
-    Save --> Response["Return Gate Report JSON to React Client"]
+    BuildQ --> H1["Crossref API (up to 10, 7s timeout)"]
+    BuildQ --> H2["arXiv API (up to 10, 7s timeout)"]
+    BuildQ --> H3["OpenAlex API (up to 10, real abstract, 7s timeout)"]
+    BuildQ --> H4["Semantic Scholar API (up to 10, 7s timeout)"]
+    BuildQ --> H5["Europe PMC API (up to 10, 7s timeout)"]
+
+    H1 & H2 & H3 & H4 & H5 --> RR["Round-Robin Merge + Deduplicate Titles\n(Single flat list, up to 50 unique real papers)"]
+    RR --> Split{"Split Single Flat List"}
+
+    Split -- "Papers 1–10 (Initial Scan)" --> Embed10["Pairwise Embedding (10 separate calls):\nreferenceText vs each paper's title + abstract\n(gemini-embedding-2 → 001 → TF-IDF)"]
+    Split -- "Papers 11–50 (Saved Unscored)" --> StoreUnscored["Save with similarity: null"]
+
+    Embed10 --> Sort["Sort Top 10 by Overlap % Descending"]
+    Sort --> Verdict{"Max Overlap %?"}
+    Verdict -- "< 25%" --> Pass["PASS (High Novelty)"]
+    Verdict -- "25% – 45%" --> Warn["SOFT_WARNING (Moderate Overlap)"]
+    Verdict -- "> 45%" --> Stop["HARD_STOP (High Overlap)"]
+    RR -- "0 Papers Returned" --> Pending["PENDING (Honest Empty State)"]
+
+    Pass & Warn & Stop & StoreUnscored & Pending --> Save["Persist in MongoDB Project"]
+    Save --> UI["GateReport UI: Show Top 10 Papers"]
+    UI --> More["User Clicks 'Load More Papers'"]
+    More --> Batch["POST /api/literature/score-batch\n(Score next 10 papers on demand & save)"]
+    Batch --> UI
 ```
 
 ---
