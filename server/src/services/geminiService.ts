@@ -76,21 +76,15 @@ async function generateWithModelFallback(prompt: string, isJson: boolean = true)
   const client = getGenAIClient();
   if (!client) return null;
 
-  // Active Google Gemini model tiers — each has its own independent rate-limit pool in Google AI Studio
+  // Active Google Gemini model tiers — each maintains its own independent rate-limit pool
   const candidateModels = [
-    // 1. User Priority Models
+    // 1. Primary Current Flash & Flash-Lite Tiers
     'gemini-3.8-flash',
     'gemini-3.5-flash-lite',
     'gemini-3.5-flash',
-    // 2. High-Speed, High-RPM Free Tiers (independent quota pools)
+    // 2. Stable High-Throughput Fallback Tiers
     'gemini-2.5-flash',
-    'gemini-2.0-flash',
     'gemini-2.5-flash-lite',
-    'gemini-2.0-flash-lite',
-    'gemini-1.5-flash',
-    'gemini-1.5-flash-8b',
-    // 3. High-Capacity Context Backup
-    'gemini-1.5-pro',
   ];
 
   for (const modelName of candidateModels) {
@@ -160,25 +154,27 @@ export async function reformulateIdea(
   userProfile?: { persona?: string; primaryDomain?: string; targetVenue?: string }
 ): Promise<ReformulateResult> {
   const prompt = `
-You are an expert principal academic research advisor and senior reviewer for top IEEE, ACM, and Nature journals.
-Analyze the researcher's input and transform it into a publication-grade scientific proposal.
-Whether the user provides a brief 1-sentence thought (student level) or a specialized technical abstract (senior researcher level), formulate a rigorous, empirically sound academic specification.
+You are an academic research advisor for IEEE, ACM, Springer, and Nature venues.
+Analyze the researcher's input and transform it into a clear, accurate, publication-ready proposal.
 
-Infer the exact scientific domain (e.g. Healthcare & Clinical ML, Distributed Systems, NLP & LLMs, Computer Vision, Cybersecurity, Quantum Computing).
-Generate domain-appropriate evaluation metrics (e.g. for disease classification/ML: AUC-ROC, Sensitivity, Precision, F1-Score; for Systems: Latency (ms), Throughput (req/s), Memory (MB); for NLP: BLEU-4, Perplexity, ROUGE-L).
+Rules:
+- Stay strictly faithful to the user's stated topic, methods, and scope.
+- Do NOT fabricate dataset sizes, accuracy percentages, or experimental results that the user did not provide.
+- Infer the exact scientific domain and select domain-appropriate evaluation metrics (names only, no invented scores).
+- Keep healthScore realistic (0-100) based on the specificity and clarity of the user's input.
 
 Researcher Input:
 "${rawInput}"
 
-Respond strictly in valid JSON matching this structure:
+Respond strictly in valid JSON matching this schema:
 {
-  "academicTitle": "Concise, publication-ready academic title reflecting the exact method and application",
-  "problemStatement": "Rigorous 2-3 sentence scientific problem statement detailing domain challenges, class imbalance, latency, or theoretical gaps",
-  "methodologyOverview": "Detailed 3-4 sentence methodological formulation detailing algorithms, feature engineering, architectures, or baselines",
-  "targetMetrics": ["Metric 1 (e.g. AUC-ROC %)", "Metric 2 (e.g. Sensitivity %)", "Metric 3 (e.g. Precision %)"],
-  "healthScore": 94,
-  "clarityNotes": "Appraisal of proposal strengths, novelty factors, and scope boundaries",
-  "inferredDomain": "Exact Scientific Domain"
+  "academicTitle": "Concise, publication-ready title reflecting the user's exact method and application",
+  "problemStatement": "2-3 sentence scientific problem statement detailing the real challenge being addressed",
+  "methodologyOverview": "3-4 sentence methodology outlining the proposed approach, pipeline, and baselines",
+  "targetMetrics": ["Metric Name 1", "Metric Name 2", "Metric Name 3"],
+  "healthScore": 0,
+  "clarityNotes": "Concrete feedback on proposal strengths and what is still underspecified",
+  "inferredDomain": "Exact scientific domain"
 }
 `;
 
@@ -297,22 +293,23 @@ export async function generateDynamicRoadmap(
   methodologyOverview: string
 ): Promise<DynamicRoadmapResult> {
   const prompt = `
-Generate a tailored 4-phase implementation roadmap for this specific scientific paper:
+Generate a tailored 4-phase implementation roadmap strictly for this research proposal:
 Title: "${academicTitle}"
 Methodology: "${methodologyOverview}"
 
-Recommend:
-1. 2 realistic open datasets with exact links (e.g. Kaggle, HuggingFace, UCI Machine Learning Repository).
-2. 3 essential software tools/libraries tailored to this topic (e.g. LightGBM, scikit-learn, PyTorch, imbalanced-learn, SHAP, Docker).
-3. A 4-phase milestone checklist (ENVIRONMENT, DEVELOPMENT, EVALUATION, SYNTHESIS) with 2-3 specific technical tasks per phase.
+Rules:
+- Recommend 2 real, well-known open datasets relevant to this exact topic with valid public repository URLs.
+- Recommend 3 real software tools or libraries suited to this methodology.
+- Provide a 4-phase checklist (ENVIRONMENT, DEVELOPMENT, EVALUATION, SYNTHESIS) with 2-3 specific, actionable tasks per phase.
+- Do NOT invent dataset sizes or results not known to be standard.
 
-Respond strictly in valid JSON:
+Respond strictly in valid JSON matching this schema:
 {
   "datasets": [
-    { "name": "Dataset Name", "source": "Kaggle / HuggingFace / UCI", "description": "Brief description of data size and features", "url": "https://kaggle.com/" }
+    { "name": "Dataset Name", "source": "Repository Name", "description": "Why this dataset fits the task", "url": "https://..." }
   ],
   "tools": [
-    { "name": "Tool / Library Name", "category": "ML Framework / Optimization / Analytics", "description": "Why it is needed for this paper" }
+    { "name": "Tool or Library Name", "category": "Category", "description": "Role in this implementation" }
   ],
   "milestones": [
     { "phase": "ENVIRONMENT", "tasks": ["Task 1", "Task 2"] },
@@ -342,26 +339,29 @@ export async function generateDynamicVenues(
   methodologyOverview: string
 ): Promise<DynamicVenueResult> {
   const prompt = `
-Recommend 4 premier academic publication venues (Conferences and Journals) strictly tailored to this paper topic:
+Recommend 4 real, peer-reviewed publication venues (conferences or journals) matched to this research topic:
 Title: "${academicTitle}"
 Methodology: "${methodologyOverview}"
 
-Include CORE rank or Impact Factor, typical acceptance rate, deadline, location, mode (HYBRID/IN_PERSON/VIRTUAL), URL, and specific relevance reason.
+Rules:
+- Only list real venues in the exact domain.
+- Do NOT fabricate exact upcoming submission dates; if uncertain, state "Check official CFP" or "Rolling".
+- Explain specifically why each venue fits this paper.
 
-Respond strictly in valid JSON:
+Respond strictly in valid JSON matching this schema:
 {
   "venues": [
     {
       "name": "Full Venue Name",
-      "acronym": "IEEE BHI / ACM KDD / Nature Digital Medicine",
-      "tier": "Flagship Conference / Top Journal",
-      "coreRank": "A*",
-      "acceptanceRate": "18.5%",
-      "deadline": "November 15, 2026",
-      "location": "Boston, MA / London, UK / Hybrid",
+      "acronym": "Acronym",
+      "tier": "Conference or Journal Tier",
+      "coreRank": "CORE Rank or IF",
+      "acceptanceRate": "Typical range or N/A",
+      "deadline": "Check official CFP or Rolling",
+      "location": "Location or Online",
       "mode": "HYBRID",
-      "url": "https://conf.researchr.org",
-      "relevanceReason": "Directly publishes predictive clinical machine learning and feature interaction studies."
+      "url": "https://...",
+      "relevanceReason": "Specific fit with the paper's domain and method"
     }
   ]
 }

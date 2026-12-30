@@ -385,7 +385,7 @@ router.get('/project/:id/logs', requireAuth, async (req: AuthenticatedRequest, r
     const logEntries = [
       {
         stage: 'Stage 1: Proposal Reformulation',
-        model: 'Google Gemini 1.5 Flash',
+        model: 'Google Gemini Multi-Model Cascade',
         timestamp: project.createdAt || new Date(),
         status: 'SUCCESS',
         inputSnippet: (project.rawInput || project.title).slice(0, 120),
@@ -401,7 +401,7 @@ router.get('/project/:id/logs', requireAuth, async (req: AuthenticatedRequest, r
       },
       {
         stage: 'Stage 4: Implementation Roadmap Generation',
-        model: 'Google Gemini 1.5 Flash',
+        model: 'Google Gemini Multi-Model Cascade',
         timestamp: project.updatedAt || new Date(),
         status: 'SUCCESS',
         inputSnippet: (project.methodologyOverview || '').slice(0, 120),

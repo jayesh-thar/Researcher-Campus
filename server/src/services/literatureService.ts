@@ -37,7 +37,7 @@ export const HARVESTER_ENDPOINTS = {
   EUROPE_PMC: process.env.EUROPE_PMC_API_URL || 'https://www.ebi.ac.uk/europepmc/webservices/rest/search'
 };
 
-const REQUEST_TIMEOUT_MS = 6000;
+const REQUEST_TIMEOUT_MS = 7000;
 const PAPERS_PER_ENGINE = 10;
 const MAX_TOTAL_PAPERS = 50;
 const INITIAL_SCORED_PAPERS = 10;
