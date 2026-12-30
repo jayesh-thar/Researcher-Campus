@@ -61,6 +61,7 @@ graph TD
 ## 🔐 2. Security & Dual-Token Authentication Flow
 
 Authentication utilizes a **Dual-Token JWT Architecture** paired with `bcrypt` password hashing and secure token lookups:
+
 - **Access Token (15 Minutes)**: Short-lived token sent via `Authorization: Bearer <token>` HTTP header.
 - **Refresh Token (7 Days)**: Stored securely in client storage and verified for automatic session continuation.
 - **Google OAuth Integration**: Direct user lookup by email prevents duplicate index collisions on existing accounts.

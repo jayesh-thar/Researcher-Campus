@@ -100,6 +100,9 @@ api.interceptors.response.use(
         console.warn('[Session] Refresh failed. Session expired.');
         setAccessToken(null);
         localStorage.removeItem('user');
+        if (window.location.pathname !== '/login' && window.location.pathname !== '/') {
+          window.location.href = '/login';
+        }
         return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;

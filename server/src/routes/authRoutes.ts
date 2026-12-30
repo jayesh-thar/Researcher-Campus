@@ -7,6 +7,18 @@ import { requireAuth, AuthenticatedRequest } from '../middlewares/authMiddleware
 const router = Router();
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
+// Cross-origin deployments (e.g. Vercel/localhost frontend -> Render API) require SameSite=None + Secure in production
+function getRefreshCookieOptions() {
+  const isProd = process.env.NODE_ENV === 'production';
+  return {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: (isProd ? 'none' : 'lax') as 'none' | 'lax',
+    path: '/',
+    maxAge: SEVEN_DAYS_MS
+  };
+}
+
 function formatUserResponse(user: IUser) {
   return {
     id: user._id,
@@ -56,12 +68,7 @@ router.post('/register', async (req: Request, res: Response) => {
     const accessToken = signAccessToken({ userId: user._id.toString(), email: user.email, tier: 'FREE' });
     const refreshToken = signRefreshToken({ userId: user._id.toString(), email: user.email, tier: 'FREE' });
 
-    res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: SEVEN_DAYS_MS
-    });
+    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions());
 
     return res.status(201).json({
       message: 'Registration successful',
@@ -96,12 +103,7 @@ router.post('/login', async (req: Request, res: Response) => {
     const accessToken = signAccessToken({ userId: user._id.toString(), email: user.email, tier: 'FREE' });
     const refreshToken = signRefreshToken({ userId: user._id.toString(), email: user.email, tier: 'FREE' });
 
-    res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: SEVEN_DAYS_MS
-    });
+    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions());
 
     return res.json({
       message: 'Login successful',
@@ -150,12 +152,7 @@ router.post('/google', async (req: Request, res: Response) => {
     const accessToken = signAccessToken({ userId: user._id.toString(), email: user.email, tier: 'FREE' });
     const refreshToken = signRefreshToken({ userId: user._id.toString(), email: user.email, tier: 'FREE' });
 
-    res.cookie('refreshToken', refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      maxAge: SEVEN_DAYS_MS
-    });
+    res.cookie('refreshToken', refreshToken, getRefreshCookieOptions());
 
     return res.json({
       message: 'Google Login successful',
@@ -193,7 +190,8 @@ router.post('/refresh', (req: Request, res: Response) => {
 
 // POST /api/auth/logout
 router.post('/logout', (_req: Request, res: Response) => {
-  res.clearCookie('refreshToken');
+  const { maxAge: _maxAge, ...clearOpts } = getRefreshCookieOptions();
+  res.clearCookie('refreshToken', clearOpts);
   return res.json({ message: 'Logged out successfully' });
 });
 
