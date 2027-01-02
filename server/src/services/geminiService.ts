@@ -72,15 +72,11 @@ async function generateWithModelFallback(prompt: string, isJson: boolean = true)
   const client = getGenAIClient();
   if (!client) return null;
 
-  // Active Google Gemini model tiers — each maintains its own independent rate-limit pool
+  // 3 active Google Gemini model tiers (independent quota pools, minimal failover latency)
   const candidateModels = [
-    // 1. Primary Current Flash & Flash-Lite Tiers
-    'gemini-3.8-flash',
     'gemini-3.5-flash-lite',
     'gemini-3.5-flash',
-    // 2. Stable High-Throughput Fallback Tiers
     'gemini-2.5-flash',
-    'gemini-2.5-flash-lite',
   ];
 
   for (const modelName of candidateModels) {
@@ -251,24 +247,31 @@ Respond strictly in valid JSON array format:
   return [];
 }
 
-// 3. GENERATE RESEARCH GAPS & OPPORTUNITIES FOR STAGE 3
+// 3. GENERATE RESEARCH GAPS & OPPORTUNITIES FOR STAGE 3 (Grounded in Stage 2 Literature)
 export async function generateResearchGaps(
   academicTitle: string,
-  methodologyOverview: string
+  methodologyOverview: string,
+  literatureSummary: string = ''
 ): Promise<ResearchGapItem[]> {
   const prompt = `
-Analyze the state-of-the-art literature for this proposal and identify 3 critical scientific gaps:
-Title: "${academicTitle}"
-Methodology: "${methodologyOverview}"
+Analyze the proposed research and the real published papers retrieved in Stage 2 to identify 3 concrete, actionable scientific research gaps.
 
-Return strictly in JSON array format:
+Proposed Title: "${academicTitle}"
+Proposed Description / Methodology: "${methodologyOverview}"
+${literatureSummary ? `\nClosest Published Papers Found in Stage 2:\n${literatureSummary}\n` : ''}
+Rules:
+- Ground each gap in what the existing papers miss or leave unsolved.
+- Explain clearly what existing work lacks ("currentLimitation") and how the proposed work can differentiate ("proposedInnovation").
+- Give a realistic impactScore (0-100).
+
+Return strictly in valid JSON array format:
 [
   {
     "id": "gap-1",
     "gapTitle": "Clear, concise gap title",
-    "currentLimitation": "Why current baseline literature fails or is inadequate",
-    "proposedInnovation": "How the proposed methodology solves this limitation",
-    "impactScore": 94
+    "currentLimitation": "Specific limitation in existing published work",
+    "proposedInnovation": "Concrete improvement or differentiation angle",
+    "impactScore": 85
   }
 ]
 `;
@@ -277,11 +280,110 @@ Return strictly in JSON array format:
   if (aiText) {
     const parsed = parseJsonSafely<ResearchGapItem[]>(aiText);
     if (parsed && Array.isArray(parsed) && parsed.length > 0) {
-      return parsed;
+      return parsed.map((g, idx) => ({
+        id: g.id || `gap-${idx + 1}`,
+        gapTitle: g.gapTitle,
+        currentLimitation: g.currentLimitation,
+        proposedInnovation: g.proposedInnovation,
+        impactScore: typeof g.impactScore === 'number' ? Math.min(100, Math.max(0, g.impactScore)) : 80
+      }));
     }
   }
 
   return [];
+}
+
+// 3b. REGENERATE A SINGLE RESEARCH GAP WITH USER FEEDBACK
+export async function regenerateSingleGap(
+  academicTitle: string,
+  methodologyOverview: string,
+  literatureSummary: string,
+  currentGap: ResearchGapItem,
+  userInstruction: string
+): Promise<ResearchGapItem | null> {
+  const prompt = `
+Revise ONLY this single research gap based on the researcher's note/instruction, while staying grounded in the proposal and Stage 2 papers.
+
+Proposed Title: "${academicTitle}"
+Description / Methodology: "${methodologyOverview}"
+${literatureSummary ? `Stage 2 Literature Context:\n${literatureSummary}\n` : ''}
+Current Gap:
+- Title: ${currentGap.gapTitle}
+- Limitation: ${currentGap.currentLimitation}
+- Innovation: ${currentGap.proposedInnovation}
+
+Researcher Instruction / Note:
+"${userInstruction}"
+
+Return strictly ONE valid JSON object:
+{
+  "id": "${currentGap.id}",
+  "gapTitle": "Updated concise gap title",
+  "currentLimitation": "Updated limitation in existing work",
+  "proposedInnovation": "Updated concrete innovation addressing the researcher's note",
+  "impactScore": 85
+}
+`;
+
+  const aiText = await generateWithModelFallback(prompt);
+  if (aiText) {
+    const parsed = parseJsonSafely<ResearchGapItem>(aiText);
+    if (parsed && parsed.gapTitle && parsed.currentLimitation && parsed.proposedInnovation) {
+      return {
+        id: currentGap.id,
+        gapTitle: parsed.gapTitle,
+        currentLimitation: parsed.currentLimitation,
+        proposedInnovation: parsed.proposedInnovation,
+        impactScore: typeof parsed.impactScore === 'number' ? Math.min(100, Math.max(0, parsed.impactScore)) : 80
+      };
+    }
+  }
+  return null;
+}
+
+// 3c. ADD A NEW CUSTOM RESEARCH GAP FROM USER PROMPT
+export async function generateCustomGap(
+  academicTitle: string,
+  methodologyOverview: string,
+  literatureSummary: string,
+  existingGapTitles: string[],
+  userPrompt: string
+): Promise<ResearchGapItem | null> {
+  const prompt = `
+Create ONE new, distinct scientific research gap based on the researcher's idea, grounded in the Stage 2 papers, and NOT duplicating any existing gaps.
+
+Proposed Title: "${academicTitle}"
+Description / Methodology: "${methodologyOverview}"
+${literatureSummary ? `Stage 2 Literature Context:\n${literatureSummary}\n` : ''}
+Existing Gaps (do NOT repeat): ${existingGapTitles.join(' | ') || 'None'}
+
+Researcher Prompt:
+"${userPrompt}"
+
+Return strictly ONE valid JSON object:
+{
+  "id": "gap-${Date.now()}",
+  "gapTitle": "Clear, distinct new gap title",
+  "currentLimitation": "Specific limitation in existing literature",
+  "proposedInnovation": "Concrete innovation addressing the researcher's prompt",
+  "impactScore": 85
+}
+`;
+
+  const aiText = await generateWithModelFallback(prompt);
+  if (aiText) {
+    const parsed = parseJsonSafely<ResearchGapItem>(aiText);
+    if (parsed && parsed.gapTitle && parsed.currentLimitation && parsed.proposedInnovation) {
+      return {
+        id: `gap-${Date.now()}`,
+        gapTitle: parsed.gapTitle,
+        currentLimitation: parsed.currentLimitation,
+        proposedInnovation: parsed.proposedInnovation,
+        impactScore: typeof parsed.impactScore === 'number' ? Math.min(100, Math.max(0, parsed.impactScore)) : 80
+      };
+    }
+  }
+  return null;
 }
 
 // 4. GENERATE TOPIC-ACCURATE ROADMAP

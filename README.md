@@ -62,7 +62,7 @@ For decades, graduate students, academic researchers, and computer scientists ha
 
 ### 🌐 Stage 2: 5-Engine Literature Gate & Novelty Verification
 - **Parallel Multi-Engine Scanning**: Concurrently queries **5 academic databases**: Crossref, arXiv (2024–2026 preprints), OpenAlex, Semantic Scholar, and Europe PMC.
-- **Novelty & Overlap Scoring**: Calculates cosine similarity using live Google Gemini embeddings (`gemini-embedding-001` at 3072d default, `text-embedding-004` at 768d fallback) with a deterministic TF-IDF N-gram vector fallback (dynamic $N$-dimensions).
+- **Novelty & Overlap Scoring**: Calculates cosine similarity using live Google Gemini embeddings (`gemini-embedding-2` primary / `gemini-embedding-001` fallback, both 3072d default) with a deterministic dynamic $N$-dimensional TF-IDF N-gram fallback. Text generation uses a 3-model Gemini cascade (`gemini-3.5-flash-lite` → `gemini-3.5-flash` → `gemini-2.5-flash`).
 - **Tri-State Gate Verdict**:
   - 🟢 `PASS` ($\ge 80\%$ novelty): Cleared for Stage 3.
   - 🟡 `SOFT WARNING` ($25\% - 45\%$ overlap): Highlights baseline overlap requiring differentiation statements.

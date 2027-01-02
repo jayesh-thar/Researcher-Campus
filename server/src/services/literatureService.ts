@@ -42,6 +42,7 @@ const REQUEST_TIMEOUT_MS = 7000;
 const PAPERS_PER_ENGINE = 10;
 const MAX_TOTAL_PAPERS = 50;
 const INITIAL_SCORED_PAPERS = 10;
+let hasLoggedEmbeddingDim = false;
 
 // Helper to fetch with timeout
 async function fetchWithTimeout(url: string, options: RequestInit = {}, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
@@ -385,6 +386,10 @@ export async function calculateLiveEmbeddingSimilarity(textA: string, textB: str
         const vectorB = embB.embedding?.values;
 
         if (vectorA && vectorB && vectorA.length > 0) {
+          if (!hasLoggedEmbeddingDim) {
+            hasLoggedEmbeddingDim = true;
+            console.log(`[Embedding] Live vector dimension verified (${embModel}): ${vectorA.length}d`);
+          }
           return computeVectorCosineSimilarity(vectorA, vectorB);
         }
       } catch (err: any) {

@@ -1,0 +1,93 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Type-check, Build & Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Type-check & build server
+        working-directory: server
+        run: npm run build
+
+      - name: Run server automated tests
+        working-directory: server
+        run: npm test
+
+      - name: Install client dependencies
+        working-directory: client
+        run: npm ci
+
+      - name: Type-check & build client
+        working-directory: client
+        run: npm run build
+
+  docker-build:
+    name: Build Docker Images
+    runs-on: ubuntu-latest
+    needs: verify
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build server Docker image
+        run: docker build -t researcher-campus-server:${{ github.sha }} ./server
+
+      - name: Build client Docker image
+        run: docker build -t researcher-campus-client:${{ github.sha }} ./client
+
+  deploy-aws-ecs:
+    name: Push to ECR & Deploy to ECS (Optional)
+    runs-on: ubuntu-latest
+    needs: docker-build
+    # Set repository variable ENABLE_AWS_DEPLOY=true once AWS ECR/ECS secrets are configured
+    if: github.ref == 'refs/heads/main' && vars.ENABLE_AWS_DEPLOY == 'true'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build & push server image to ECR
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          docker build -t $ECR_REGISTRY/researcher-campus-server:$IMAGE_TAG ./server
+          docker push $ECR_REGISTRY/researcher-campus-server:$IMAGE_TAG
+
+      - name: Force new ECS service deployment
+        run: |
+          aws ecs update-service \
+            --cluster ${{ vars.ECS_CLUSTER }} \
+            --service ${{ vars.ECS_SERVICE }} \
+            --force-new-deployment
+
+      - name: Health check
+        run: curl -fsS "${{ vars.API_HEALTH_URL }}"

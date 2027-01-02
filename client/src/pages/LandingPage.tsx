@@ -10,6 +10,7 @@ import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Badge } from '../components/ui/Badge';
 import { api } from '../services/api';
+import { fetchGitHubStars } from '../utils/githubStars';
 
 export function LandingPage() {
   const heroRef = useRef<HTMLDivElement>(null);
@@ -92,15 +93,12 @@ export function LandingPage() {
       );
     }, heroRef);
 
-    // Fetch live GitHub stars count
-    fetch('https://api.github.com/repos/jayesh-thar/Researcher-Campus')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data && typeof data.stargazers_count === 'number') {
-          setStarCount(data.stargazers_count);
-        }
-      })
-      .catch(() => {});
+    // Fetch live GitHub stars count (cached for 30 min to avoid 403 rate limits)
+    fetchGitHubStars().then((count) => {
+      if (typeof count === 'number') {
+        setStarCount(count);
+      }
+    });
 
     return () => ctx.revert();
   }, [navigate]);

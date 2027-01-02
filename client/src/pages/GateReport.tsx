@@ -179,7 +179,7 @@ export function GateReport() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
           <div>
             <div className="flex items-center space-x-2 text-xs font-mono text-navy-800 mb-1 font-semibold">
-              <span>STAGE 2 OF 7</span>
+              <span>STAGE 2 OF 6</span>
               <span>•</span>
               <span>LITERATURE & NOVELTY CHECK</span>
             </div>
@@ -274,45 +274,91 @@ export function GateReport() {
           </div>
         ) : gateData ? (
           <>
-            {/* Novelty Summary Card */}
-            <Card className="bg-white border-slate-200 space-y-4 shadow-xs">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
-                <div className="space-y-1">
-                  <span className="text-[11px] font-mono text-slate-500 uppercase tracking-wider block">
-                    Novelty Analysis
+            {/* Dark Hero Novelty Analysis Dashboard */}
+            <div className="bg-gradient-to-br from-slate-950 via-navy-900 to-slate-900 text-white rounded-2xl p-6 sm:p-7 shadow-lg border border-slate-800 space-y-5">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/10 pb-5">
+                <div className="space-y-2">
+                  <span className="text-[11px] font-mono text-slate-300 uppercase tracking-widest block">
+                    Novelty Analysis Dashboard
                   </span>
-                  <div className="flex items-center space-x-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     {getStatusBadge(gateData.status)}
-                    <span className="font-mono text-xs text-slate-600">
-                      Similarity with Existing Work: <strong className="text-slate-900">{gateData.maxOverlapPercent}%</strong>
+                    <span className="font-mono text-xs text-slate-300">
+                      {gateData.literature.filter((p) => typeof p.similarity === 'number').length} of {gateData.literature.length} papers scored
                     </span>
                   </div>
                 </div>
 
-                <div className="flex items-center space-x-2 font-mono">
-                  <span className="text-xs text-slate-500">Novelty Score:</span>
-                  <span className="text-2xl font-extrabold text-navy-800">{gateData.noveltyScore}/100</span>
+                {/* Big KPI Stat Strip */}
+                <div className="grid grid-cols-3 gap-3 sm:gap-4 shrink-0">
+                  <div className="bg-white/10 backdrop-blur-xs border border-white/10 rounded-xl px-4 py-2.5 text-center">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-slate-300">Novelty</div>
+                    <div className="text-xl sm:text-2xl font-extrabold font-mono text-white">
+                      {gateData.noveltyScore}<span className="text-xs font-normal text-slate-400">/100</span>
+                    </div>
+                  </div>
+                  <div className="bg-white/10 backdrop-blur-xs border border-white/10 rounded-xl px-4 py-2.5 text-center">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-slate-300">Max Overlap</div>
+                    <div
+                      className={`text-xl sm:text-2xl font-extrabold font-mono ${
+                        gateData.maxOverlapPercent > 45
+                          ? 'text-red-400'
+                          : gateData.maxOverlapPercent >= 25
+                          ? 'text-amber-300'
+                          : 'text-emerald-400'
+                      }`}
+                    >
+                      {gateData.maxOverlapPercent}%
+                    </div>
+                  </div>
+                  <div className="bg-white/10 backdrop-blur-xs border border-white/10 rounded-xl px-4 py-2.5 text-center">
+                    <div className="text-[10px] font-mono uppercase tracking-wider text-slate-300">Found</div>
+                    <div className="text-xl sm:text-2xl font-extrabold font-mono text-sky-300">
+                      {gateData.literature.length}
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              {/* What Makes Your Idea Unique */}
-              <div className="space-y-1.5 bg-slate-50 border border-slate-200 p-4 rounded text-xs">
-                <span className="font-bold text-navy-800 uppercase tracking-wider block font-mono">
-                  What Makes Your Work Unique:
-                </span>
-                <p className="text-slate-800 leading-relaxed font-sans">{gateData.whitespaceStatement}</p>
+              {/* Visual Novelty Progress Meter */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-mono text-slate-300">
+                  <span>Similarity vs. Novelty Balance</span>
+                  <span>{gateData.maxOverlapPercent}% Overlap • {gateData.noveltyScore}% Unique</span>
+                </div>
+                <div className="w-full h-2.5 bg-white/10 rounded-full overflow-hidden flex">
+                  <div
+                    className={`h-full transition-all duration-500 ${
+                      gateData.maxOverlapPercent > 45
+                        ? 'bg-red-500'
+                        : gateData.maxOverlapPercent >= 25
+                        ? 'bg-amber-400'
+                        : 'bg-emerald-400'
+                    }`}
+                    style={{ width: `${Math.min(100, Math.max(0, gateData.maxOverlapPercent))}%` }}
+                  />
+                </div>
               </div>
 
-              {/* Suggested Improvement if overlap is present */}
-              {gateData.remediationAngle && (
-                <div className="space-y-1 bg-amber-50 border border-amber-200 p-3 rounded text-xs text-amber-900">
-                  <span className="font-bold uppercase tracking-wider block font-mono">
-                    Suggested Angle to Differentiate:
+              {/* Summary & Differentiation Guidance */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="bg-white/5 border border-white/10 p-4 rounded-xl space-y-1">
+                  <span className="font-bold text-sky-300 uppercase tracking-wider block font-mono text-[10px]">
+                    Closest Match & Scan Summary
                   </span>
-                  <p>{gateData.remediationAngle}</p>
+                  <p className="text-slate-200 leading-relaxed font-sans">{gateData.whitespaceStatement}</p>
                 </div>
-              )}
-            </Card>
+
+                {gateData.remediationAngle && (
+                  <div className="bg-amber-500/15 border border-amber-400/30 p-4 rounded-xl space-y-1">
+                    <span className="font-bold text-amber-300 uppercase tracking-wider block font-mono text-[10px]">
+                      Suggested Angle to Differentiate
+                    </span>
+                    <p className="text-amber-100 leading-relaxed font-sans">{gateData.remediationAngle}</p>
+                  </div>
+                )}
+              </div>
+            </div>
 
             {/* Similar Research Papers Found */}
             <div className="space-y-4">
@@ -352,11 +398,33 @@ export function GateReport() {
                           <p className="text-xs text-slate-500 font-mono">Authors: {paper.authors.join(', ')}</p>
                         </div>
 
-                        <div className="text-right shrink-0">
+                        <div className="text-right shrink-0 min-w-[110px]">
                           {typeof paper.similarity === 'number' ? (
-                            <span className="font-mono text-xs font-bold text-navy-800">
-                              {paper.similarity}% Overlap
-                            </span>
+                            <div className="space-y-1">
+                              <span
+                                className={`font-mono text-xs font-bold ${
+                                  paper.similarity > 45
+                                    ? 'text-red-700'
+                                    : paper.similarity >= 25
+                                    ? 'text-amber-700'
+                                    : 'text-emerald-700'
+                                }`}
+                              >
+                                {paper.similarity}% Overlap
+                              </span>
+                              <div className="w-24 h-1.5 bg-slate-200 rounded-full overflow-hidden ml-auto">
+                                <div
+                                  className={`h-full rounded-full ${
+                                    paper.similarity > 45
+                                      ? 'bg-red-500'
+                                      : paper.similarity >= 25
+                                      ? 'bg-amber-500'
+                                      : 'bg-emerald-500'
+                                  }`}
+                                  style={{ width: `${Math.min(100, Math.max(0, paper.similarity))}%` }}
+                                />
+                              </div>
+                            </div>
                           ) : (
                             <span className="font-mono text-[11px] text-slate-400">
                               {loadingMore ? 'Scoring...' : 'Not Scored'}

@@ -27,6 +27,8 @@ export interface IResearchGap {
   currentLimitation: string;
   proposedInnovation: string;
   impactScore: number;
+  isSelected?: boolean;
+  userNote?: string;
 }
 
 export interface IProject extends Document {
@@ -119,7 +121,9 @@ const ProjectSchema = new Schema<IProject>({
     gapTitle: String,
     currentLimitation: String,
     proposedInnovation: String,
-    impactScore: Number
+    impactScore: Number,
+    isSelected: { type: Boolean, default: false },
+    userNote: { type: String, default: '' }
   }],
   roadmap: {
     recommendedDatasets: [{ title: String, url: String, description: String }],

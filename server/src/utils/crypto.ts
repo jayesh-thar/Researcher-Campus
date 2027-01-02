@@ -1,7 +1,17 @@
 import crypto from 'crypto';
 
 const ALGORITHM = 'aes-256-gcm';
-const SECRET_KEY = process.env.ENCRYPTION_KEY || '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+function getEncryptionKeyHex(): string {
+  const key = process.env.ENCRYPTION_KEY?.trim();
+  if (key && key.length >= 64) return key.slice(0, 64);
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('[Security] Missing or invalid ENCRYPTION_KEY (64 hex chars required). Refusing to start in production.');
+  }
+  return '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+}
+
+const SECRET_KEY = getEncryptionKeyHex();
 
 export function encryptText(text: string): string {
   const iv = crypto.randomBytes(16);

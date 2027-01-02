@@ -5,6 +5,7 @@ import { Button } from '../ui/Button';
 import { CommandPalette } from '../ui/CommandPalette';
 import { ServerStatusGuard } from './ServerStatusGuard';
 import { useAuth } from '../../context/AuthContext';
+import { fetchGitHubStars } from '../../utils/githubStars';
 
 export interface NavbarProps {
   user?: {
@@ -23,18 +24,15 @@ export const Navbar: React.FC<NavbarProps> = ({ user: propUser, onLogout: propOn
   const currentUser = propUser || (authUser ? { name: authUser.name, email: authUser.email } : null);
 
   useEffect(() => {
-    // Fetch live GitHub stars count gracefully
-    fetch('https://api.github.com/repos/jayesh-thar/Researcher-Campus')
-      .then((res) => {
-        if (!res.ok) return null;
-        return res.json();
-      })
-      .then((data) => {
-        if (data && typeof data.stargazers_count === 'number') {
-          setStarCount(data.stargazers_count);
-        }
-      })
-      .catch(() => {});
+    let active = true;
+    fetchGitHubStars().then((count) => {
+      if (active && typeof count === 'number') {
+        setStarCount(count);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleLogout = async () => {

@@ -97,7 +97,7 @@ export function VenueMatcher() {
         <div className="border-b border-slate-200 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center space-x-2 text-xs font-mono text-navy-800 mb-1 font-semibold">
-              <span>STAGE 7 OF 7</span>
+              <span>STAGE 6 OF 6</span>
               <span>•</span>
               <span>TARGET PUBLICATION VENUE MATCHER</span>
             </div>
@@ -112,7 +112,7 @@ export function VenueMatcher() {
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <Link to={`/project/${id || 'demo'}/audit`}>
               <Button variant="outline" size="sm" leftIcon={<ChevronLeft className="w-4 h-4" />}>
-                Back to Stage 6
+                Back to Stage 5
               </Button>
             </Link>
 

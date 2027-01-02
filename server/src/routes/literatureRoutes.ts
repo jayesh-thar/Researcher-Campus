@@ -136,6 +136,18 @@ router.post('/literature/score-batch', requireAuth, async (req: AuthenticatedReq
   }
 });
 
+function buildLiteratureSummary(literature: ILiteratureItem[]): string {
+  const top = [...(literature || [])]
+    .sort((a, b) => (b.similarity ?? 0) - (a.similarity ?? 0))
+    .slice(0, 6);
+  return top
+    .map(
+      (p, i) =>
+        `${i + 1}. "${p.title}" (${p.year}, ${p.venue}${typeof p.similarity === 'number' ? `, ${p.similarity}% overlap` : ''}) — ${p.keyTakeaway?.slice(0, 220)}`
+    )
+    .join('\n');
+}
+
 // GET /api/project/:id/gaps - Synthesize research gaps (generate once, cache in DB)
 router.get('/project/:id/gaps', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -150,23 +162,142 @@ router.get('/project/:id/gaps', requireAuth, async (req: AuthenticatedRequest, r
       return res.json({ gaps: project.gaps });
     }
 
-    // Otherwise generate with AI and persist
+    // Otherwise generate with AI grounded in Stage 2 literature and persist
     const { generateResearchGaps } = await import('../services/geminiService');
+    const literatureSummary = buildLiteratureSummary(project.literature || []);
     const gaps = await generateResearchGaps(
       project.academicTitle || project.title,
-      project.methodologyOverview || project.rawInput || ''
+      project.methodologyOverview || project.rawInput || '',
+      literatureSummary
     );
 
-    // Save gaps into DB so next visit is instant
-    await Project.findByIdAndUpdate(
-      id,
-      { $set: { gaps } },
-      { new: true }
-    );
+    if (gaps.length > 0) {
+      await Project.findByIdAndUpdate(
+        id,
+        { $set: { gaps } },
+        { new: true }
+      );
+    }
 
     return res.json({ gaps });
   } catch (error) {
     console.error('Fetch gaps error:', error);
+    return res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+// PATCH /api/project/:id/gaps/:gapId - Save checkbox selection and user note on a single gap
+router.patch('/project/:id/gaps/:gapId', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { id, gapId } = req.params;
+    const { isSelected, userNote } = req.body;
+    const { project, status, error } = await findUserProject(id, req.user?.userId);
+    if (!project) {
+      return res.status(status).json({ error });
+    }
+
+    const gap = project.gaps.find((g) => g.id === gapId);
+    if (!gap) {
+      return res.status(404).json({ error: 'Research gap not found' });
+    }
+
+    if (typeof isSelected === 'boolean') gap.isSelected = isSelected;
+    if (typeof userNote === 'string') gap.userNote = userNote;
+
+    project.markModified('gaps');
+    await project.save();
+    return res.json({ gap });
+  } catch (error) {
+    console.error('Update gap error:', error);
+    return res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+// POST /api/project/:id/gaps/:gapId/regenerate - Regenerate ONLY one specific gap with user feedback
+router.post('/project/:id/gaps/:gapId/regenerate', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { id, gapId } = req.params;
+    const { note } = req.body;
+    const { project, status, error } = await findUserProject(id, req.user?.userId);
+    if (!project) {
+      return res.status(status).json({ error });
+    }
+
+    const idx = project.gaps.findIndex((g) => g.id === gapId);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Research gap not found' });
+    }
+
+    const currentGap = project.gaps[idx];
+    const instruction = (typeof note === 'string' && note.trim()) || currentGap.userNote || 'Refine and make this gap sharper and more specific.';
+    const literatureSummary = buildLiteratureSummary(project.literature || []);
+
+    const { regenerateSingleGap } = await import('../services/geminiService');
+    const updated = await regenerateSingleGap(
+      project.academicTitle || project.title,
+      project.methodologyOverview || project.rawInput || '',
+      literatureSummary,
+      currentGap,
+      instruction
+    );
+
+    if (!updated) {
+      return res.status(503).json({ error: 'AI is temporarily unavailable to regenerate this gap. Please retry.' });
+    }
+
+    project.gaps[idx] = {
+      ...updated,
+      isSelected: currentGap.isSelected ?? false,
+      userNote: instruction
+    };
+    project.markModified('gaps');
+    await project.save();
+
+    return res.json({ gap: project.gaps[idx] });
+  } catch (error) {
+    console.error('Regenerate gap error:', error);
+    return res.status(500).json({ error: 'Internal Server Error' });
+  }
+});
+
+// POST /api/project/:id/gaps/add - Generate and append a new custom gap from user prompt
+router.post('/project/:id/gaps/add', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { id } = req.params;
+    const { prompt } = req.body;
+    if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+      return res.status(400).json({ error: 'prompt is required' });
+    }
+
+    const { project, status, error } = await findUserProject(id, req.user?.userId);
+    if (!project) {
+      return res.status(status).json({ error });
+    }
+
+    const literatureSummary = buildLiteratureSummary(project.literature || []);
+    const existingTitles = (project.gaps || []).map((g) => g.gapTitle);
+
+    const { generateCustomGap } = await import('../services/geminiService');
+    const newGap = await generateCustomGap(
+      project.academicTitle || project.title,
+      project.methodologyOverview || project.rawInput || '',
+      literatureSummary,
+      existingTitles,
+      prompt.trim()
+    );
+
+    if (!newGap) {
+      return res.status(503).json({ error: 'AI is temporarily unavailable to add a gap right now. Please retry.' });
+    }
+
+    const savedGap = { ...newGap, isSelected: true, userNote: prompt.trim() };
+    project.gaps.push(savedGap);
+    project.markModified('gaps');
+    await project.save();
+
+    return res.status(201).json({ gap: savedGap });
+  } catch (error) {
+    console.error('Add gap error:', error);
     return res.status(500).json({ error: 'Internal Server Error' });
   }
 });

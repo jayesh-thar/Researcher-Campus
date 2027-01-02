@@ -130,7 +130,7 @@ export function IdeaLab() {
         {/* Header Title */}
         <div className="border-b border-slate-200 pb-4">
           <div className="flex items-center space-x-2 text-xs font-mono text-navy-800 mb-1 font-semibold">
-            <span>STAGE 1 OF 7</span>
+            <span>STAGE 1 OF 6</span>
             <span>•</span>
             <span>IDEA LAB & ACADEMIC RE-FORMULATION</span>
           </div>

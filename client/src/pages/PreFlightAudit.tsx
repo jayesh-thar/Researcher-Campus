@@ -88,7 +88,7 @@ export function PreFlightAudit() {
         <div className="border-b border-slate-200 pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center space-x-2 text-xs font-mono text-navy-800 mb-1 font-semibold">
-              <span>STAGE 6 OF 7</span>
+              <span>STAGE 5 OF 6</span>
               <span>•</span>
               <span>AUTOMATED AI PRE-FLIGHT COMPLIANCE AUDITOR</span>
             </div>
@@ -119,7 +119,7 @@ export function PreFlightAudit() {
 
             <Link to={`/project/${id || 'demo'}/venues`}>
               <Button size="sm" rightIcon={<ArrowRight className="w-3.5 h-3.5" />}>
-                Proceed to Stage 7: Target Venues
+                Proceed to Stage 6: Target Venues
               </Button>
             </Link>
           </div>

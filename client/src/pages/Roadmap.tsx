@@ -167,7 +167,7 @@ export function Roadmap() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
           <div>
             <div className="flex items-center space-x-2 text-xs font-mono text-navy-800 mb-1 font-semibold">
-              <span>STAGE 4 OF 7</span>
+              <span>STAGE 4 OF 6</span>
               <span>•</span>
               <span>ACTIONABLE IMPLEMENTATION ROADMAP</span>
             </div>
@@ -183,7 +183,7 @@ export function Roadmap() {
 
             <Link to={`/project/${id || 'demo'}/audit`}>
               <Button size="sm" rightIcon={<ArrowRight className="w-4 h-4" />}>
-                Proceed to Stage 6: Pre-Flight Audit
+                Proceed to Stage 5: Pre-Flight Audit
               </Button>
             </Link>
           </div>

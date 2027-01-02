@@ -9,42 +9,49 @@ import roadmapRoutes from './routes/roadmapRoutes';
 import driveRoutes from './routes/driveRoutes';
 import auditRoutes from './routes/auditRoutes';
 import venueRoutes from './routes/venueRoutes';
+import { securityHeaders, apiRateLimiter, authRateLimiter } from './middlewares/securityMiddleware';
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const CLIENT_URL = process.env.CLIENT_URL || 'http://localhost:3000';
+const isProduction = process.env.NODE_ENV === 'production';
 
-// Dynamic CORS Origin Resolver (Supports local dev, Vercel preview domains, and custom domains)
-const allowedOrigins = [
-  CLIENT_URL,
-  'http://localhost:3000',
-  'http://localhost:5173'
-].filter(Boolean);
+// Strict CORS Origin Allowlist (exact URLs from env — no wildcard *.vercel.app / *.onrender.com)
+const envOrigins = [
+  process.env.CLIENT_URL,
+  ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',') : [])
+]
+  .map((o) => o?.trim().replace(/\/+$/, ''))
+  .filter(Boolean) as string[];
+
+const devOrigins = isProduction ? [] : ['http://localhost:3000', 'http://localhost:5173', 'http://127.0.0.1:3000'];
+const allowedOrigins = Array.from(new Set([...envOrigins, ...devOrigins]));
+
+app.set('trust proxy', 1);
+app.use(securityHeaders);
 
 app.use(cors({
   origin: (origin, callback) => {
-    // Allow requests with no origin (e.g. mobile apps, curl, server-to-server, Postman)
+    // Allow non-browser requests with no Origin header (health checks, curl, server-to-server)
     if (!origin) return callback(null, true);
-    if (
-      allowedOrigins.includes(origin) ||
-      origin.endsWith('.vercel.app') ||
-      origin.endsWith('.onrender.com') ||
-      origin.includes('localhost') ||
-      origin.includes('127.0.0.1')
-    ) {
+    const normalized = origin.replace(/\/+$/, '');
+    if (allowedOrigins.includes(normalized)) {
       return callback(null, true);
     }
-    if (process.env.NODE_ENV === 'production') {
-      return callback(new Error('Blocked by CORS policy: Unauthorized Origin.'));
+    if (!isProduction && (normalized.includes('localhost') || normalized.includes('127.0.0.1'))) {
+      return callback(null, true);
     }
-    return callback(null, true);
+    return callback(new Error(`Blocked by CORS policy: Unauthorized origin ${origin}`));
   },
   credentials: true
 }));
 
-app.use(express.json());
+app.use(express.json({ limit: '2mb' }));
+
+// Global and auth-specific rate limiting
+app.use('/api/auth', authRateLimiter);
+app.use('/api', apiRateLimiter);
 
 // Lightweight zero-dependency cookie parser middleware for secure sessions
 app.use((req, _res, next) => {
