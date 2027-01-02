@@ -48,8 +48,8 @@ export function Login() {
               email: googleUser.email,
               avatarUrl: googleUser.picture
             });
-            const { accessToken, user } = response.data;
-            login(accessToken, user);
+            const { accessToken, refreshToken, user } = response.data;
+            login(accessToken, user, refreshToken);
             window.history.replaceState(null, '', window.location.pathname);
             if (!user?.isCompletedOnboarding) {
               navigate('/onboarding');
@@ -74,8 +74,8 @@ export function Login() {
     try {
       if (tab === 'LOGIN') {
         const response = await api.post('/auth/login', { email, password });
-        const { accessToken, user } = response.data;
-        login(accessToken, user);
+        const { accessToken, refreshToken, user } = response.data;
+        login(accessToken, user, refreshToken);
         if (!user?.isCompletedOnboarding) {
           navigate('/onboarding');
         } else {
@@ -83,8 +83,8 @@ export function Login() {
         }
       } else {
         const response = await api.post('/auth/register', { name, email, password });
-        const { accessToken, user } = response.data;
-        login(accessToken, user);
+        const { accessToken, refreshToken, user } = response.data;
+        login(accessToken, user, refreshToken);
         navigate('/onboarding');
       }
     } catch (err: any) {

@@ -106,50 +106,43 @@ export function LandingPage() {
   const stages = [
     {
       num: 1,
-      title: 'Stage 1: Idea Lab Reformulator',
-      desc: 'Transforms raw informal research ideas into publication-grade proposals with dynamic domain metric tags.',
+      title: 'Stage 1: Idea Lab',
+      desc: 'Enter your project title and optional description. Optionally refine with Gemini AI into a crisp title and brief description.',
       badge: 'Start Here',
       link: '/project/new'
     },
     {
       num: 2,
       title: 'Stage 2: 5-Engine Literature Scan',
-      desc: 'Live 5-database scanner (Crossref, arXiv, OpenAlex, Semantic Scholar, Europe PMC) with Drive report sync.',
+      desc: 'Concurrently scans Crossref, arXiv, OpenAlex, Semantic Scholar, and Europe PMC (up to 50 unique papers, round-robin merged, lazy-loaded 10 at a time) with Gemini embeddings.',
       badge: 'Novelty Gate',
       link: '/project/new'
     },
     {
       num: 3,
-      title: 'Stage 3: Research Whitespace & Gaps',
-      desc: 'Deep AI literature gap discovery, competitor matrix breakdown, and 1-click BibTeX import & export.',
+      title: 'Stage 3: AI Research Gaps & Matrix',
+      desc: 'Interactive research gap discovery grounded in Stage 2 literature — check off agreed gaps, refine any single gap with notes, or add custom gaps with AI.',
       badge: 'Gap Matrix',
       link: '/project/new'
     },
     {
       num: 4,
       title: 'Stage 4: Implementation Roadmap',
-      desc: 'Topic-tailored datasets & tools with a 4-phase milestone checklist and conversation-aware AI Co-Pilot.',
+      desc: 'Topic-tailored datasets & tools with a 4-phase milestone checklist, AI Co-Pilot, and drafting studio drawer.',
       badge: 'AI Co-Pilot',
       link: '/project/new'
     },
     {
       num: 5,
-      title: 'Stage 5: Paper Drafting Studio',
-      desc: 'Persistent side-by-side split drawer with live IEEE preview, KaTeX math blocks, and Google Drive auto-sync.',
-      badge: 'Side Studio',
-      link: '/project/new'
-    },
-    {
-      num: 6,
-      title: 'Stage 6: AI Pre-Flight Auditor',
-      desc: 'Live manuscript audit verifying citation integrity, double-blind anonymity, and academic tone humanization.',
+      title: 'Stage 5: AI Pre-Flight Auditor',
+      desc: 'Compliance audit checking citation integrity, double-blind anonymity, formatting, and academic tone.',
       badge: 'Compliance Guards',
       link: '/project/new'
     },
     {
-      num: 7,
-      title: 'Stage 7: Target Venue Matcher',
-      desc: 'Topic-matched CS/AI conferences and journals with CORE Ranks (A*), live Call for Papers links, and .zip package export.',
+      num: 6,
+      title: 'Stage 6: Target Venue Matcher',
+      desc: 'Topic-matched CS/AI conferences and journals with rankings, CFP links, and camera-ready submission package export.',
       badge: 'Venue Directory',
       link: '/project/new'
     }
@@ -213,7 +206,7 @@ export function LandingPage() {
             { value: '5 Databases', label: 'Concurrently Scanned', desc: 'Crossref, arXiv, Semantic Scholar, OpenAlex & Europe PMC' },
             { value: '100% Automated', label: 'Novelty Gate', desc: 'Instant vector similarity overlap decision verdict' },
             { value: '4 Guards', label: 'Pre-Flight Audit', desc: 'Citation integrity, anonymity, rules & academic tone' },
-            { value: '7 Stages', label: 'Sequential Lifecycle', desc: 'From raw proposal to conference submission zip' }
+            { value: '6 Stages', label: 'Sequential Lifecycle', desc: 'From raw idea to venue matching & submission export' }
           ].map((metric, idx) => (
             <div key={idx} className="bg-white border border-slate-200 p-4 rounded text-left space-y-1">
               <div className="text-xl sm:text-2xl font-extrabold font-mono text-navy-800">{metric.value}</div>
@@ -223,10 +216,10 @@ export function LandingPage() {
           ))}
         </div>
 
-        {/* INTERACTIVE 7-STAGE WORKFLOW SHOWCASE */}
+        {/* INTERACTIVE 6-STAGE WORKFLOW SHOWCASE */}
         <div className="space-y-6 pt-4 border-t border-slate-200">
           <div className="text-center space-y-2 max-w-xl mx-auto">
-            <Badge variant="info" size="md">SEQUENTIAL 7-STAGE WORKFLOW</Badge>
+            <Badge variant="info" size="md">SEQUENTIAL 6-STAGE WORKFLOW</Badge>
             <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
               An End-to-End Workstation for Computer Science & AI Research
             </h2>

@@ -73,6 +73,7 @@ router.post('/register', async (req: Request, res: Response) => {
     return res.status(201).json({
       message: 'Registration successful',
       accessToken,
+      refreshToken,
       user: formatUserResponse(user)
     });
   } catch (error) {
@@ -108,6 +109,7 @@ router.post('/login', async (req: Request, res: Response) => {
     return res.json({
       message: 'Login successful',
       accessToken,
+      refreshToken,
       user: formatUserResponse(user)
     });
   } catch (error) {
@@ -157,6 +159,7 @@ router.post('/google', async (req: Request, res: Response) => {
     return res.json({
       message: 'Google Login successful',
       accessToken,
+      refreshToken,
       user: formatUserResponse(user)
     });
   } catch (error) {

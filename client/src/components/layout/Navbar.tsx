@@ -87,7 +87,7 @@ export const Navbar: React.FC<NavbarProps> = ({ user: propUser, onLogout: propOn
             className="flex items-center space-x-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-500 px-3 py-1.5 rounded text-xs transition-colors font-mono"
           >
             <Search className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Quick Jump (Stages 1–7)...</span>
+            <span className="hidden md:inline">Quick Jump (Stages 1–6)...</span>
             <kbd className="bg-white border border-slate-200 px-1.5 py-0.5 rounded text-[10px] font-semibold text-slate-600">
               Ctrl+K
             </kbd>

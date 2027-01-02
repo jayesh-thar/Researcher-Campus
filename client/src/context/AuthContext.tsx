@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { api, setAccessToken, getAccessToken } from '../services/api';
+import { api, setAccessToken, getAccessToken, setRefreshToken } from '../services/api';
 
 export interface UserProfile {
   id: string;
@@ -18,7 +18,7 @@ export interface AuthContextType {
   token: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (token: string, user: UserProfile) => void;
+  login: (token: string, user: UserProfile, refreshToken?: string) => void;
   logout: () => Promise<void>;
   updateUser: (updatedFields: Partial<UserProfile>) => void;
   refreshProfile: () => Promise<UserProfile | null>;
@@ -52,8 +52,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   }, []);
 
-  const login = useCallback((newToken: string, newUser: UserProfile) => {
+  const login = useCallback((newToken: string, newUser: UserProfile, newRefreshToken?: string) => {
     setAccessToken(newToken);
+    if (newRefreshToken) {
+      setRefreshToken(newRefreshToken);
+    }
     setTokenState(newToken);
     setUser(newUser);
     localStorage.setItem('user', JSON.stringify(newUser));
@@ -64,10 +67,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await api.post('/auth/logout');
     } catch {}
     setAccessToken(null);
+    setRefreshToken(null);
     setTokenState(null);
     setUser(null);
     localStorage.removeItem('user');
     localStorage.removeItem('accessToken');
+    localStorage.removeItem('refreshToken');
   }, []);
 
   const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {
@@ -75,15 +80,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await api.get('/user/profile');
       if (res.data.user) {
         const u: UserProfile = res.data.user;
+        const latestToken = getAccessToken();
+        if (latestToken) setTokenState(latestToken);
         setUser(u);
         localStorage.setItem('user', JSON.stringify(u));
         return u;
       }
     } catch (err: any) {
-      // If 401 and refresh fails, clear invalid session
+      // Only clear session on genuine 401 after refresh attempt already failed
       if (err.response?.status === 401) {
         setUser(null);
         setAccessToken(null);
+        setRefreshToken(null);
         setTokenState(null);
         localStorage.removeItem('user');
       }

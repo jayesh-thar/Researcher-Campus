@@ -12,6 +12,7 @@ export const api = axios.create({
 });
 
 let inMemoryToken: string | null = null;
+let inMemoryRefreshToken: string | null = null;
 
 export function setAccessToken(token: string | null) {
   inMemoryToken = token;
@@ -24,6 +25,19 @@ export function setAccessToken(token: string | null) {
 
 export function getAccessToken(): string | null {
   return inMemoryToken || localStorage.getItem('accessToken');
+}
+
+export function setRefreshToken(token: string | null) {
+  inMemoryRefreshToken = token;
+  if (token) {
+    localStorage.setItem('refreshToken', token);
+  } else {
+    localStorage.removeItem('refreshToken');
+  }
+}
+
+export function getRefreshToken(): string | null {
+  return inMemoryRefreshToken || localStorage.getItem('refreshToken');
 }
 
 // Request Interceptor: Always attach Bearer token from inMemoryToken or localStorage
@@ -81,9 +95,10 @@ api.interceptors.response.use(
       isRefreshing = true;
 
       try {
+        const storedRefresh = getRefreshToken();
         const refreshResponse = await axios.post(
           `${API_BASE_URL}/auth/refresh`,
-          {},
+          storedRefresh ? { refreshToken: storedRefresh } : {},
           { withCredentials: true }
         );
         const newToken = refreshResponse.data?.accessToken;
@@ -99,6 +114,7 @@ api.interceptors.response.use(
         processQueue(refreshError, null);
         console.warn('[Session] Refresh failed. Session expired.');
         setAccessToken(null);
+        setRefreshToken(null);
         localStorage.removeItem('user');
         if (window.location.pathname !== '/login' && window.location.pathname !== '/') {
           window.location.href = '/login';
