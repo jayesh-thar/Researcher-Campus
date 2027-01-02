@@ -175,13 +175,40 @@ npm run dev
 
 ---
 
+## 🐳 Run with Docker
+
+You can run the full stack locally with Docker Compose:
+
+```bash
+# 1. Create server/.env with your own MONGODB_URI, GEMINI_API_KEY, JWT_SECRET, JWT_REFRESH_SECRET, ENCRYPTION_KEY
+# 2. Build and start both containers (Nginx frontend on :80, Express API on :5000)
+docker compose up --build
+```
+
+### Pull from Docker Hub (Single-Image Quick Start)
+Replace `<your-dockerhub-username>` with your published Docker Hub image URL:
+
+```bash
+docker pull <your-dockerhub-username>/researcher-campus:latest
+
+docker run -d --name researcher-campus \
+  -p 80:80 \
+  --env-file ./server/.env \
+  <your-dockerhub-username>/researcher-campus:latest
+```
+
+Then open **`http://localhost`** in your browser. Your own `.env` supplies MongoDB, Gemini, and JWT secrets — **no secrets are baked into the image.**
+
+---
+
 ## 🧪 Verification Commands
 
 | Component | Command | Expected Output |
 | :--- | :--- | :--- |
 | **Server TypeScript** | `cd server && npx tsc --noEmit` | `0 Errors` |
 | **Client TypeScript** | `cd client && npx tsc --noEmit` | `0 Errors` |
-| **Production Build** | `cd client && npm run build` | `dist/ built in ~5s` |
+| **Server Tests (Vitest)** | `cd server && npm test` | `25/25 Passed` |
+| **Production Build** | `cd client && npm run build` | `dist/ built cleanly` |
 
 ---
 

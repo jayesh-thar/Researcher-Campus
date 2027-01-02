@@ -1,4 +1,4 @@
-﻿# Dependencies & Build Outputs
+# Dependencies & Build Outputs
 node_modules/
 .next/
 dist/
@@ -31,5 +31,6 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Developer Scratch Directories
+# Developer Scratch Directories & Private Guides
 EXTRA/
+DOCKER_GUIDE.md
