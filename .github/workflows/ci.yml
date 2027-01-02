@@ -21,7 +21,7 @@ jobs:
 
       - name: Install server dependencies
         working-directory: server
-        run: npm ci
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
 
       - name: Type-check & build server
         working-directory: server
@@ -33,7 +33,7 @@ jobs:
 
       - name: Install client dependencies
         working-directory: client
-        run: npm ci
+        run: if [ -f package-lock.json ]; then npm ci; else npm install; fi
 
       - name: Type-check & build client
         working-directory: client
